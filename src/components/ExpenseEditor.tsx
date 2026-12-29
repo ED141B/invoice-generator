@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react"
+import { useState } from "react"
 import { ClipboardList, Eye, EyeOff, Printer, ArrowLeft, Bookmark, Library, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ExpenseForm } from "@/components/ExpenseForm"
@@ -41,8 +41,6 @@ export function ExpenseEditor({
   const [showSaveDialog, setShowSaveDialog] = useState(false)
   const [showReusePanel, setShowReusePanel] = useState(false)
   const [showResetConfirm, setShowResetConfirm] = useState(false)
-  const expenseRef = useRef<ExpenseReport>(expense)
-  useEffect(() => { expenseRef.current = expense }, [expense])
 
   function handleLoad(id: string) {
     setShowReusePanel(false)

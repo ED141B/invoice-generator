@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react"
+import { useState } from "react"
 import { ScrollText, Eye, EyeOff, Printer, ArrowLeft, Bookmark, Library, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ReceiptForm } from "@/components/ReceiptForm"
@@ -41,8 +41,6 @@ export function ReceiptEditor({
   const [showSaveDialog, setShowSaveDialog] = useState(false)
   const [showReusePanel, setShowReusePanel] = useState(false)
   const [showResetConfirm, setShowResetConfirm] = useState(false)
-  const receiptRef = useRef<Receipt>(receipt)
-  useEffect(() => { receiptRef.current = receipt }, [receipt])
 
   function handleLoad(id: string) {
     setShowReusePanel(false)
