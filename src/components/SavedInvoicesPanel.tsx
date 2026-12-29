@@ -6,18 +6,19 @@ interface Props {
   savedInvoices: SavedInvoice[]
   onDuplicate: (id: string) => void
   onLoad: (id: string) => void
+  onConvert: (id: string) => void
   onDelete: (id: string) => void
   onRename: (id: string, title: string) => void
 }
 
-export function SavedInvoicesPanel({ savedInvoices, onDuplicate, onLoad, onDelete, onRename }: Props) {
+export function SavedInvoicesPanel({ savedInvoices, onDuplicate, onLoad, onConvert, onDelete, onRename }: Props) {
   if (savedInvoices.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center space-y-3 text-muted-foreground">
         <FileText className="size-10 opacity-30" />
-        <p className="text-sm">Aucune facture sauvegardée</p>
+        <p className="text-sm">Aucun document sauvegardé</p>
         <p className="text-xs opacity-70">
-          Utilisez le bouton "Sauvegarder" sur une facture pour l'ajouter ici
+          Utilisez le bouton "Sauvegarder" sur un document pour l'ajouter ici
         </p>
       </div>
     )
@@ -31,6 +32,7 @@ export function SavedInvoicesPanel({ savedInvoices, onDuplicate, onLoad, onDelet
           saved={saved}
           onDuplicate={onDuplicate}
           onLoad={onLoad}
+          onConvert={onConvert}
           onDelete={onDelete}
           onRename={onRename}
         />

@@ -3,7 +3,7 @@ import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import type { Invoice } from "@/types/invoice"
+import { DOCUMENT_TYPES, type Invoice } from "@/types/invoice"
 
 interface Props {
   invoice: Invoice
@@ -17,7 +17,8 @@ function defaultTitle(invoice: Invoice): string {
   const date = invoice.date
     ? new Date(invoice.date + "T00:00:00").toLocaleDateString("fr-FR", { month: "long", year: "numeric" })
     : ""
-  return date ? `${client} — ${date}` : client
+  const title = date ? `${client} — ${date}` : client
+  return invoice.documentType === "invoice" ? title : `${DOCUMENT_TYPES[invoice.documentType].label} ${title}`
 }
 
 export function SaveInvoiceDialog({ invoice, newNumber, onSave, onClose }: Props) {
@@ -35,7 +36,7 @@ export function SaveInvoiceDialog({ invoice, newNumber, onSave, onClose }: Props
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
       <div className="relative z-10 bg-background border rounded-xl shadow-xl w-full max-w-sm p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold">Sauvegarder la facture</h2>
+          <h2 className="text-base font-semibold">Sauvegarder {DOCUMENT_TYPES[invoice.documentType].the}</h2>
           <Button variant="ghost" size="icon" onClick={onClose} className="-mr-1">
             <X className="size-4" />
           </Button>

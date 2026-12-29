@@ -1,6 +1,6 @@
 import { Separator } from "@/components/ui/separator"
 import { QrBill } from "@/components/QrBill"
-import { computeLineTotal, computeTotals, formatInvoiceAmount, formatPostalAddress, OPERATION_TYPES, type Invoice } from "@/types/invoice"
+import { computeLineTotal, computeTotals, DOCUMENT_TYPES, formatInvoiceAmount, formatPostalAddress, OPERATION_TYPES, type Invoice } from "@/types/invoice"
 import { cn, formatDate } from "@/lib/utils"
 
 interface Props {
@@ -12,6 +12,10 @@ const fmtRate = (rate: number) => `${rate.toLocaleString("fr-FR")} %`
 export function InvoicePreview({ invoice }: Props) {
   const { gross, discount, subtotal, taxes, total } = computeTotals(invoice)
   const money = (amount: number) => formatInvoiceAmount(amount, invoice.country)
+  const isInvoice = invoice.documentType === "invoice"
+  const isQuote = invoice.documentType === "quote"
+  const isCreditNote = invoice.documentType === "creditNote"
+  const related = [invoice.relatedDocument.number || "—", invoice.relatedDocument.date && `du ${formatDate(invoice.relatedDocument.date)}`].filter(Boolean).join(" ")
   const isSwiss = invoice.country === "CH"
   const hasVat = invoice.vatRegime === "normal"
   const isProfessional = !isSwiss && invoice.client.type === "professional"
@@ -29,13 +33,21 @@ export function InvoicePreview({ invoice }: Props) {
         {/* En-tête */}
         <div className="flex justify-between items-start gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">FACTURE</h1>
+            <h1 className="text-2xl font-bold tracking-tight">{DOCUMENT_TYPES[invoice.documentType].label.toUpperCase()}</h1>
             <p className="text-sm text-gray-500 mt-1">N° {invoice.number || "—"}</p>
           </div>
           <div className="text-right text-sm space-y-0.5">
             <p><span className="text-gray-500">Date d'émission :</span> {formatDate(invoice.date)}</p>
-            <p><span className="text-gray-500">Date d'échéance :</span> {formatDate(invoice.dueDate)}</p>
-            {invoice.supplyDate && (
+            {!isCreditNote && (
+              <p><span className="text-gray-500">{isQuote ? "Valable jusqu'au" : "Date d'échéance"} :</span> {formatDate(invoice.dueDate)}</p>
+            )}
+            {isCreditNote && (
+              <p><span className="text-gray-500">Facture d'origine :</span> {related}</p>
+            )}
+            {isInvoice && invoice.relatedDocument.number && (
+              <p><span className="text-gray-500">Devis :</span> {related}</p>
+            )}
+            {!isQuote && invoice.supplyDate && (
               <p><span className="text-gray-500">Date de prestation / livraison :</span> {formatDate(invoice.supplyDate)}</p>
             )}
             {invoice.orderNumber && (
@@ -72,7 +84,7 @@ export function InvoicePreview({ invoice }: Props) {
             <p className="font-semibold">{invoice.client.name || "—"}</p>
             <p className="text-gray-600 whitespace-pre-line">{isSwiss ? formatPostalAddress(invoice.client.postalAddress) : invoice.client.address}</p>
             {invoice.client.deliveryAddress && (
-              <p className="text-gray-600">Livraison : {invoice.client.deliveryAddress}</p>
+              <p className="text-gray-600">{isQuote ? "Lieu d'exécution" : "Livraison"} : {invoice.client.deliveryAddress}</p>
             )}
             {isProfessional && invoice.client.siren && <p className="text-gray-600">SIREN : {invoice.client.siren}</p>}
             {isProfessional && invoice.client.vatNumber && <p className="text-gray-600">N° TVA : {invoice.client.vatNumber}</p>}
@@ -135,7 +147,7 @@ export function InvoicePreview({ invoice }: Props) {
             ))}
             <Separator />
             <div className="flex justify-between font-bold text-base">
-              <span>{hasVat ? "Total TTC" : "Net à payer"}</span>
+              <span>{isCreditNote ? "Montant de l'avoir" : hasVat ? "Total TTC" : isQuote ? "Total" : "Net à payer"}</span>
               <span>{money(total)}</span>
             </div>
           </div>
@@ -143,12 +155,13 @@ export function InvoicePreview({ invoice }: Props) {
 
         {/* Mentions liées à l'opération */}
         <div className="text-sm text-gray-700 space-y-1 empty:hidden">
+          {isCreditNote && <p>Cet avoir annule la facture n° {related}, à hauteur du montant ci-dessus.</p>}
           {invoice.vatRegime === "franchise" && (
             <p>{isSwiss ? "Non assujetti à la TVA (art. 10 LTVA)" : "TVA non applicable, art. 293 B du code général des impôts"}</p>
           )}
           {invoice.vatRegime === "reverseCharge" && <p>Autoliquidation</p>}
           {invoice.operationType && <p>Nature de l'opération : {OPERATION_TYPES[invoice.operationType].toLowerCase()}</p>}
-          {!isSwiss && hasVat && invoice.vatOnDebits && <p>Option pour le paiement de la taxe d'après les débits</p>}
+          {!isSwiss && !isQuote && hasVat && invoice.vatOnDebits && <p>Option pour le paiement de la taxe d'après les débits</p>}
         </div>
 
         {/* Notes */}
@@ -162,23 +175,51 @@ export function InvoicePreview({ invoice }: Props) {
           </>
         )}
 
-        <Separator />
+        {/* CONDITIONS DU DEVIS */}
+        {isQuote && (
+          <>
+            <Separator />
+            <div className="space-y-2 text-sm">
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">Conditions</p>
+              <div className="text-gray-700 space-y-1">
+                <p>
+                  <span className="font-medium">{invoice.quoteFee > 0 ? "Devis payant :" : "Devis gratuit,"}</span>
+                  {invoice.quoteFee > 0 && ` ${money(invoice.quoteFee)},`} valable jusqu'au {formatDate(invoice.dueDate)}
+                </p>
+                {invoice.executionPeriod && <p><span className="font-medium">Début et durée prévus :</span> {invoice.executionPeriod}</p>}
+                <p><span className="font-medium">Mode de paiement :</span> {invoice.paymentMethod}</p>
+                {!isSwiss && invoice.sender.insurance && (
+                  <p className="whitespace-pre-line"><span className="font-medium">Assurance professionnelle :</span> {invoice.sender.insurance}</p>
+                )}
+              </div>
+            </div>
+            <div className="ml-auto w-72 rounded-lg border p-4 pb-20 text-sm text-gray-600 break-inside-avoid">
+              <p className="font-medium text-gray-700">Accord du client</p>
+              <p>Date et signature, précédées de la mention « Bon pour accord »</p>
+            </div>
+          </>
+        )}
 
         {/* CONDITIONS DE PAIEMENT */}
-        <div className="space-y-2 text-sm">
-          <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">{!isSwiss && "1. "}Conditions de paiement</p>
-          <div className="text-gray-700 space-y-1">
-            <p><span className="font-medium">Date d'échéance :</span> {formatDate(invoice.dueDate)}</p>
-            <p><span className="font-medium">Mode de paiement :</span> {invoice.paymentMethod}</p>
-            {invoice.paymentMethod === "Virement bancaire" && (
-              <p><span className="font-medium">IBAN :</span> {invoice.iban || "—"}</p>
-            )}
-            {isSwiss && <p className="text-xs text-gray-500">En cas de retard, un intérêt moratoire de 5 % l'an est dû (art. 104 CO).</p>}
-          </div>
-        </div>
+        {isInvoice && (
+          <>
+            <Separator />
+            <div className="space-y-2 text-sm">
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">{!isSwiss && "1. "}Conditions de paiement</p>
+              <div className="text-gray-700 space-y-1">
+                <p><span className="font-medium">Date d'échéance :</span> {formatDate(invoice.dueDate)}</p>
+                <p><span className="font-medium">Mode de paiement :</span> {invoice.paymentMethod}</p>
+                {invoice.paymentMethod === "Virement bancaire" && (
+                  <p><span className="font-medium">IBAN :</span> {invoice.iban || "—"}</p>
+                )}
+                {isSwiss && <p className="text-xs text-gray-500">En cas de retard, un intérêt moratoire de 5 % l'an est dû (art. 104 CO).</p>}
+              </div>
+            </div>
+          </>
+        )}
 
         {/* MENTIONS LÉGALES OBLIGATOIRES — texte fixe, non modifiable */}
-        {!isSwiss && (
+        {isInvoice && !isSwiss && (
           <div className="space-y-3 text-xs text-gray-500 border-t pt-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
               2. Mentions légales obligatoires{isProfessional && " (Art. L441-10 du Code de Commerce)"}
@@ -213,7 +254,7 @@ export function InvoicePreview({ invoice }: Props) {
 
       </div>
 
-      {isSwiss && invoice.paymentMethod === "Virement bancaire" && <QrBill invoice={invoice} />}
+      {isInvoice && isSwiss && invoice.paymentMethod === "Virement bancaire" && <QrBill invoice={invoice} />}
     </div>
   )
 }

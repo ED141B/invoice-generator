@@ -144,7 +144,7 @@ export function useVoiceAgent({ invoice, onChange, apiKey }: UseVoiceAgentProps)
           ...prev,
           {
             role: "agent",
-            content: toolActions.length > 0 ? "Facture mise à jour !" : "Je n'ai pas compris, pouvez-vous reformuler ?",
+            content: toolActions.length > 0 ? "Document mis à jour !" : "Je n'ai pas compris, pouvez-vous reformuler ?",
             toolActions,
           },
         ])

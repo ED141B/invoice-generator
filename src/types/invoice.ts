@@ -1,6 +1,13 @@
 export const PAYMENT_METHODS = ["Virement bancaire", "Chèque", "CB"] as const
 export type PaymentMethod = typeof PAYMENT_METHODS[number]
 
+export const DOCUMENT_TYPES = {
+  invoice: { label: "Facture", prefix: "FAC", the: "la facture", of: "de la facture" },
+  quote: { label: "Devis", prefix: "DEV", the: "le devis", of: "du devis" },
+  creditNote: { label: "Avoir", prefix: "AVO", the: "l'avoir", of: "de l'avoir" },
+} as const
+export type DocumentType = keyof typeof DOCUMENT_TYPES
+
 // Modèle de facture : France en euros, Suisse en francs avec QR de paiement
 export const INVOICE_COUNTRIES = {
   FR: { currency: "EUR", symbol: "€", locale: "fr-FR", defaultTaxRate: 20 },
@@ -80,6 +87,7 @@ export interface InvoiceItem {
 }
 
 export interface Invoice {
+  documentType: DocumentType
   country: InvoiceCountry
   number: string
   date: string
@@ -117,6 +125,12 @@ export interface Invoice {
   paymentMethod: PaymentMethod
   iban: string
   qrReference: string
+  relatedDocument: {      // avoir : facture d'origine (obligatoire) — facture : devis accepté
+    number: string
+    date: string
+  }
+  executionPeriod: string // devis : début et durée prévus
+  quoteFee: number        // devis : 0 = gratuit
 }
 
 function round2(n: number) {
@@ -149,9 +163,9 @@ export function createEmptyItem(taxRate = 20): InvoiceItem {
   return { id: crypto.randomUUID(), description: "", quantity: 1, unitPrice: 0, taxRate }
 }
 
-export function generateNextInvoiceNumber(existingNumbers: string[]): string {
+export function generateNextInvoiceNumber(existingNumbers: string[], documentType: DocumentType = "invoice"): string {
   const year = new Date().getFullYear()
-  const prefix = `FAC-${year}-`
+  const prefix = `${DOCUMENT_TYPES[documentType].prefix}-${year}-`
   let max = 0
   for (const n of existingNumbers) {
     if (n.startsWith(prefix)) {
@@ -160,6 +174,12 @@ export function generateNextInvoiceNumber(existingNumbers: string[]): string {
     }
   }
   return `${prefix}${String(max + 1).padStart(3, "0")}`
+}
+
+function toDate(daysFromToday = 0) {
+  const date = new Date()
+  date.setDate(date.getDate() + daysFromToday)
+  return date.toISOString().split("T")[0]
 }
 
 // Anciennes factures sauvegardées : un seul taux de TVA pour toute la facture
@@ -180,13 +200,15 @@ function normalizePostalAddress(data?: Partial<PostalAddress>): PostalAddress {
 }
 
 export function normalizeInvoice(data: StoredInvoice): Invoice {
+  const documentType = isKeyOf(DOCUMENT_TYPES, data.documentType) ? data.documentType : "invoice"
   const country = isKeyOf(INVOICE_COUNTRIES, data.country) ? data.country : "FR"
   const defaultTaxRate = typeof data.taxRate === "number" ? data.taxRate : INVOICE_COUNTRIES[country].defaultTaxRate
   return {
+    documentType,
     country,
-    number: data.number ?? `FAC-${new Date().getFullYear()}-001`,
-    date: data.date ?? new Date().toISOString().split("T")[0],
-    dueDate: data.dueDate ?? (() => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().split("T")[0] })(),
+    number: data.number ?? `${DOCUMENT_TYPES[documentType].prefix}-${new Date().getFullYear()}-001`,
+    date: data.date ?? toDate(),
+    dueDate: data.dueDate ?? toDate(30),
     supplyDate: data.supplyDate ?? "",
     orderNumber: data.orderNumber ?? "",
     sender: {
@@ -230,9 +252,42 @@ export function normalizeInvoice(data: StoredInvoice): Invoice {
       : "Virement bancaire",
     iban: data.iban ?? "",
     qrReference: data.qrReference ?? "",
+    relatedDocument: {
+      number: data.relatedDocument?.number ?? "",
+      date: data.relatedDocument?.date ?? "",
+    },
+    executionPeriod: data.executionPeriod ?? "",
+    quoteFee: typeof data.quoteFee === "number" ? data.quoteFee : 0,
   }
 }
 
-export function createEmptyInvoice(country: InvoiceCountry = "FR"): Invoice {
-  return normalizeInvoice({ country, supplyDate: new Date().toISOString().split("T")[0] })
+export function createEmptyInvoice(country: InvoiceCountry = "FR", documentType: DocumentType = "invoice"): Invoice {
+  return normalizeInvoice({ documentType, country, supplyDate: toDate() })
+}
+
+// Avoir qui annule tout ou partie d'une facture : les lignes reprises restent modifiables
+export function createCreditNote(invoice: Invoice, number: string): Invoice {
+  return {
+    ...invoice,
+    documentType: "creditNote",
+    number,
+    date: toDate(),
+    relatedDocument: { number: invoice.number, date: invoice.date },
+    notes: "",
+    qrReference: "",
+  }
+}
+
+export function createInvoiceFromQuote(quote: Invoice, number: string): Invoice {
+  return {
+    ...quote,
+    documentType: "invoice",
+    number,
+    date: toDate(),
+    dueDate: toDate(30),
+    supplyDate: toDate(),
+    relatedDocument: { number: quote.number, date: quote.date },
+    executionPeriod: "",
+    quoteFee: 0,
+  }
 }

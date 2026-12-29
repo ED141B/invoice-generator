@@ -1,24 +1,25 @@
-import { FileText, QrCode, ScrollText, ClipboardList, HeartHandshake, Zap, Eye, Printer, History } from "lucide-react"
+import { FileText, FilePen, QrCode, ScrollText, ClipboardList, HeartHandshake, Zap, Eye, Printer, History } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { SavedInvoicesPanel } from "@/components/SavedInvoicesPanel"
 import { SavedReceiptsPanel } from "@/components/SavedReceiptsPanel"
 import { SavedExpensesPanel } from "@/components/SavedExpensesPanel"
 import { SavedAssociationReceiptsPanel } from "@/components/SavedAssociationReceiptsPanel"
+import type { DocumentType, InvoiceCountry } from "@/types/invoice"
 import type { SavedInvoice } from "@/types/savedInvoice"
 import type { SavedReceipt } from "@/types/savedReceipt"
 import type { SavedExpense } from "@/types/savedExpense"
 import type { SavedAssociationReceipt } from "@/types/savedAssociationReceipt"
 
 interface Props {
-  onStart: () => void
-  onStartSwiss: () => void
+  onStart: (country: InvoiceCountry, type: DocumentType) => void
   onStartReceipt: () => void
   onStartExpense: () => void
   onStartAssociationReceipt: () => void
   savedInvoices: SavedInvoice[]
   onDuplicate: (id: string) => void
   onLoad: (id: string) => void
+  onConvert: (id: string) => void
   onDelete: (id: string) => void
   onRename: (id: string, title: string) => void
   savedReceipts: SavedReceipt[]
@@ -40,13 +41,13 @@ interface Props {
 
 export function LandingPage({
   onStart,
-  onStartSwiss,
   onStartReceipt,
   onStartExpense,
   onStartAssociationReceipt,
   savedInvoices,
   onDuplicate,
   onLoad,
+  onConvert,
   onDelete,
   onRename,
   savedReceipts,
@@ -91,13 +92,21 @@ export function LandingPage({
         </p>
 
         <div className="flex flex-col sm:flex-row gap-3 flex-wrap justify-center">
-          <Button size="lg" className="min-w-44 text-base h-12" onClick={onStart}>
+          <Button size="lg" className="min-w-44 text-base h-12" onClick={() => onStart("FR", "invoice")}>
             <FileText className="size-5 mr-2" />
             Créer une facture
           </Button>
-          <Button size="lg" variant="outline" className="min-w-44 text-base h-12" onClick={onStartSwiss}>
+          <Button size="lg" variant="outline" className="min-w-44 text-base h-12" onClick={() => onStart("CH", "invoice")}>
             <QrCode className="size-5 mr-2" />
             Facture suisse (CHF)
+          </Button>
+          <Button size="lg" variant="outline" className="min-w-44 text-base h-12" onClick={() => onStart("FR", "quote")}>
+            <FilePen className="size-5 mr-2" />
+            Créer un devis
+          </Button>
+          <Button size="lg" variant="outline" className="min-w-44 text-base h-12" onClick={() => onStart("CH", "quote")}>
+            <FilePen className="size-5 mr-2" />
+            Devis suisse (CHF)
           </Button>
           <Button size="lg" variant="outline" className="min-w-44 text-base h-12" onClick={onStartReceipt}>
             <ScrollText className="size-5 mr-2" />
@@ -168,13 +177,14 @@ export function LandingPage({
           <div className="container mx-auto px-4 py-10 space-y-6">
             <div className="flex items-center gap-3">
               <History className="size-5 text-primary" />
-              <h2 className="text-lg font-semibold">Mes factures sauvegardées</h2>
+              <h2 className="text-lg font-semibold">Mes factures, devis et avoirs</h2>
               <Badge variant="secondary">{savedInvoices.length}</Badge>
             </div>
             <SavedInvoicesPanel
               savedInvoices={savedInvoices}
               onDuplicate={onDuplicate}
               onLoad={onLoad}
+              onConvert={onConvert}
               onDelete={onDelete}
               onRename={onRename}
             />

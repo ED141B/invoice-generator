@@ -19,6 +19,7 @@ import {
 import {
   CLIENT_TYPES,
   createEmptyItem,
+  DOCUMENT_TYPES,
   INVOICE_COUNTRIES,
   OPERATION_TYPES,
   PAYMENT_METHODS,
@@ -67,6 +68,8 @@ export function InvoiceForm({ invoice, onChange }: Props) {
     onChange({ ...invoice, items: invoice.items.filter((item) => item.id !== id) })
   }
 
+  const isQuote = invoice.documentType === "quote"
+  const isCreditNote = invoice.documentType === "creditNote"
   const isSwiss = invoice.country === "CH"
   const hasVat = invoice.vatRegime === "normal"
   const itemColumns = hasVat
@@ -78,7 +81,7 @@ export function InvoiceForm({ invoice, onChange }: Props) {
       {/* Infos facture */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Informations de la facture</CardTitle>
+          <CardTitle className="text-base">Informations {DOCUMENT_TYPES[invoice.documentType].of}</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="space-y-1.5">
@@ -98,24 +101,74 @@ export function InvoiceForm({ invoice, onChange }: Props) {
               onChange={(e) => set("date", e.target.value)}
             />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="dueDate">Date d'échéance</Label>
-            <Input
-              id="dueDate"
-              type="date"
-              value={invoice.dueDate}
-              onChange={(e) => set("dueDate", e.target.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="supplyDate">Date de prestation / livraison</Label>
-            <Input
-              id="supplyDate"
-              type="date"
-              value={invoice.supplyDate}
-              onChange={(e) => set("supplyDate", e.target.value)}
-            />
-          </div>
+          {!isCreditNote && (
+            <div className="space-y-1.5">
+              <Label htmlFor="dueDate">{isQuote ? "Valable jusqu'au" : "Date d'échéance"}</Label>
+              <Input
+                id="dueDate"
+                type="date"
+                value={invoice.dueDate}
+                onChange={(e) => set("dueDate", e.target.value)}
+              />
+            </div>
+          )}
+          {isQuote ? (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="executionPeriod">Début et durée prévus</Label>
+                <Input
+                  id="executionPeriod"
+                  value={invoice.executionPeriod}
+                  onChange={(e) => set("executionPeriod", e.target.value)}
+                  placeholder="Dès le 15 mars, 5 jours"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="quoteFee">Prix du devis (0 = gratuit)</Label>
+                <Input
+                  id="quoteFee"
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={invoice.quoteFee}
+                  onChange={(e) => set("quoteFee", Math.max(0, parseFloat(e.target.value) || 0))}
+                  onFocus={(e) => e.target.select()}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="space-y-1.5">
+              <Label htmlFor="supplyDate">Date de prestation / livraison</Label>
+              <Input
+                id="supplyDate"
+                type="date"
+                value={invoice.supplyDate}
+                onChange={(e) => set("supplyDate", e.target.value)}
+              />
+            </div>
+          )}
+          {!isQuote && (
+            <div className="space-y-1.5">
+              <Label htmlFor="relatedNumber">{isCreditNote ? "N° de la facture d'origine" : "N° du devis (si besoin)"}</Label>
+              <Input
+                id="relatedNumber"
+                value={invoice.relatedDocument.number}
+                placeholder={isCreditNote ? "FAC-2026-001" : "DEV-2026-001"}
+                onChange={(e) => set("relatedDocument", { ...invoice.relatedDocument, number: e.target.value })}
+              />
+            </div>
+          )}
+          {isCreditNote && (
+            <div className="space-y-1.5">
+              <Label htmlFor="relatedDate">Date de la facture d'origine</Label>
+              <Input
+                id="relatedDate"
+                type="date"
+                value={invoice.relatedDocument.date}
+                onChange={(e) => set("relatedDocument", { ...invoice.relatedDocument, date: e.target.value })}
+              />
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="orderNumber">N° de commande (si fourni)</Label>
             <Input
@@ -249,7 +302,7 @@ export function InvoiceForm({ invoice, onChange }: Props) {
             )}
             {!isSwiss && (
               <div className="space-y-1.5">
-                <Label>Adresse de livraison (si différente)</Label>
+                <Label>{isQuote ? "Lieu d'exécution (si différent)" : "Adresse de livraison (si différente)"}</Label>
                 <Input value={invoice.client.deliveryAddress} onChange={(e) => setClient("deliveryAddress", e.target.value)} placeholder="5 quai du Port, 13002 Marseille" />
               </div>
             )}
@@ -398,56 +451,58 @@ export function InvoiceForm({ invoice, onChange }: Props) {
       </Card>
 
       {/* Paiement */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Conditions de paiement</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="paymentMethod">Mode de paiement</Label>
-            <Select
-              value={invoice.paymentMethod}
-              onValueChange={(v) => set("paymentMethod", v as PaymentMethod)}
-
-            >
-              <SelectTrigger id="paymentMethod">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PAYMENT_METHODS.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m === "CB" ? "Carte bancaire (CB)" : isSwiss && m === "Virement bancaire" ? "Virement (QR-facture)" : m}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {invoice.paymentMethod === "Virement bancaire" && (
+      {!isCreditNote && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Conditions de paiement</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
             <div className="space-y-1.5">
-              <Label htmlFor="iban">{isSwiss ? "IBAN" : "IBAN / RIB"}</Label>
-              <Input
-                id="iban"
-                value={invoice.iban}
-                onChange={(e) => set("iban", e.target.value)}
-                placeholder={isSwiss ? "CH93 0076 2011 6238 5295 7" : "FR76 1234 5678 9012 3456 7890 123"}
-              />
-            </div>
-          )}
+              <Label htmlFor="paymentMethod">Mode de paiement</Label>
+              <Select
+                value={invoice.paymentMethod}
+                onValueChange={(v) => set("paymentMethod", v as PaymentMethod)}
 
-          {isSwiss && invoice.paymentMethod === "Virement bancaire" && needsQrReference(invoice.iban) && (
-            <div className="space-y-1.5">
-              <Label htmlFor="qrReference">Référence QR (27 chiffres, selon votre banque)</Label>
-              <Input
-                id="qrReference"
-                value={invoice.qrReference}
-                onChange={(e) => set("qrReference", e.target.value)}
-                placeholder="21 00000 00003 13947 14300 09017"
-              />
+              >
+                <SelectTrigger id="paymentMethod">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAYMENT_METHODS.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m === "CB" ? "Carte bancaire (CB)" : isSwiss && !isQuote && m === "Virement bancaire" ? "Virement (QR-facture)" : m}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
-          )}
-        </CardContent>
-      </Card>
+
+            {!isQuote && invoice.paymentMethod === "Virement bancaire" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="iban">{isSwiss ? "IBAN" : "IBAN / RIB"}</Label>
+                <Input
+                  id="iban"
+                  value={invoice.iban}
+                  onChange={(e) => set("iban", e.target.value)}
+                  placeholder={isSwiss ? "CH93 0076 2011 6238 5295 7" : "FR76 1234 5678 9012 3456 7890 123"}
+                />
+              </div>
+            )}
+
+            {!isQuote && isSwiss && invoice.paymentMethod === "Virement bancaire" && needsQrReference(invoice.iban) && (
+              <div className="space-y-1.5">
+                <Label htmlFor="qrReference">Référence QR (27 chiffres, selon votre banque)</Label>
+                <Input
+                  id="qrReference"
+                  value={invoice.qrReference}
+                  onChange={(e) => set("qrReference", e.target.value)}
+                  placeholder="21 00000 00003 13947 14300 09017"
+                />
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Notes */}
       <Card>

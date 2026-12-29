@@ -12,6 +12,8 @@ Conçue pour les freelances et les petites entreprises françaises et suisses.
 
 ### Documents
 - **Factures (France, EUR)** — numérotation automatique, TVA par ligne, remise, franchise en base ou autoliquidation, mentions légales françaises
+- **Devis (France et Suisse)** — validité, gratuit ou payant, zone de signature, transformation en facture
+- **Avoirs (France et Suisse)** — créés depuis une facture sauvegardée, avec la référence de la facture d'origine
 - **Factures (Suisse, CHF)** — TVA suisse et QR-facture (récépissé et section paiement)
 - **Reçus** — génération rapide depuis les informations expéditeur existantes
 - **Notes de frais (Suisse, CHF)** — saisie HT ou TTC, taux de TVA suisses, date d'archivage
