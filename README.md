@@ -33,7 +33,6 @@ Conçue pour les freelances et les petites entreprises françaises et suisses.
 - Impression directe depuis le navigateur
 
 ### Interface
-- Transitions animées entre les pages
 - Mode saisie manuelle ou mode chatbot au choix
 - Thème clair / cohérent avec les variables CSS du système
 

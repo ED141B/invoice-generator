@@ -1,11 +1,7 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { FileText, Printer, ArrowLeft, Bookmark, Library, RotateCcw, Eye, EyeOff, PenLine, MessageSquare } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { LandingPage } from "@/components/LandingPage"
-import { NoiseTransition } from "@/components/NoiseTransition"
-import { NoiseTransitionBack } from "@/components/NoiseTransitionBack"
-import { DemonSlayerTransition } from "@/components/DemonSlayerTransition"
-import { PillarTransition } from "@/components/PillarTransition"
 import { InvoicePreview } from "@/components/InvoicePreview"
 import { PrintLayout } from "@/components/PrintLayout"
 import { InvoiceForm } from "@/components/InvoiceForm"
@@ -25,7 +21,7 @@ import { useSavedReceipts } from "@/hooks/useSavedReceipts"
 import { useSavedExpenses } from "@/hooks/useSavedExpenses"
 import { useSavedAssociationReceipts } from "@/hooks/useSavedAssociationReceipts"
 
-type Page = "landing" | "transitioning" | "transitioning-back" | "transitioning-receipt" | "transitioning-receipt-back" | "transitioning-expense" | "transitioning-expense-back" | "transitioning-association-receipt" | "transitioning-association-receipt-back" | "editor" | "receipt-editor" | "expense-editor" | "association-receipt-editor"
+type Page = "landing" | "editor" | "receipt-editor" | "expense-editor" | "association-receipt-editor"
 
 function isSameDocument<T>(a: T, b: T): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
@@ -44,6 +40,9 @@ function replacementNumber<T extends { number: string }>(
 
 export default function App() {
   const [page, setPage] = useState<Page>("landing")
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [page])
   const { savedInvoices, saveInvoice, renameInvoice, removeInvoice, duplicateInvoice } = useSavedInvoices()
   const { savedReceipts, saveReceipt, renameReceipt, removeReceipt, duplicateReceipt } = useSavedReceipts()
   const { savedExpenses, saveExpense, renameExpense, removeExpense, duplicateExpense, cloneSavedExpense } = useSavedExpenses()
@@ -130,7 +129,7 @@ export default function App() {
         ...(known && { sender: known.sender, vatRegime: known.vatRegime, vatOnDebits: known.vatOnDebits, iban: known.iban }),
       })
     }
-    setPage("transitioning")
+    setPage("editor")
   }
 
   function handleReceiptStart() {
@@ -140,14 +139,14 @@ export default function App() {
       const { name, address, email, phone, siret, vatNumber } = invoiceDrafts.FR.invoice.sender
       setReceipt(newReceipt(name ? { name, address, email, phone, siret, vatNumber } : receipt.sender))
     }
-    setPage("transitioning-receipt")
+    setPage("receipt-editor")
   }
 
   function handleExpenseStart() {
     if (savedExpenses.some((s) => isSameDocument(s.expense, expense))) {
       setExpense({ ...newExpense(), company: expense.company, vatExempt: expense.vatExempt })
     }
-    setPage("transitioning-expense")
+    setPage("expense-editor")
   }
 
   function handleAssociationReceiptStart() {
@@ -158,7 +157,7 @@ export default function App() {
         vatExempt: associationReceipt.vatExempt,
       })
     }
-    setPage("transitioning-association-receipt")
+    setPage("association-receipt-editor")
   }
 
   // ── Sauvegarde ──────────────────────────────────────────────────────────────
@@ -222,7 +221,7 @@ export default function App() {
     if (!inv) return
     setInvoice({ ...inv, number: nextInvoiceNumber(inv.documentType), qrReference: "", relatedDocument: { number: "", date: "" } })
     setShowReusePanel(false)
-    if (page !== "editor") setPage("transitioning")
+    setPage("editor")
   }
 
   // Facture → avoir, devis → facture
@@ -233,7 +232,7 @@ export default function App() {
       ? createInvoiceFromQuote(source, nextInvoiceNumber("invoice"))
       : createCreditNote(source, nextInvoiceNumber("creditNote")))
     setShowReusePanel(false)
-    if (page !== "editor") setPage("transitioning")
+    setPage("editor")
   }
 
   function handleInvoiceLoad(id: string) {
@@ -241,7 +240,7 @@ export default function App() {
     if (!inv) return
     setInvoice(inv)
     setShowReusePanel(false)
-    if (page !== "editor") setPage("transitioning")
+    setPage("editor")
   }
 
   function handleInvoiceReset() {
@@ -256,7 +255,7 @@ export default function App() {
     const exp = duplicateExpense(id)
     if (!exp) return
     setExpense(exp)
-    if (page !== "expense-editor") setPage("transitioning-expense")
+    setPage("expense-editor")
   }
 
   function handleExpenseReset() {
@@ -270,14 +269,14 @@ export default function App() {
     if (!rec) return
     const existingNumbers = savedReceipts.map((s) => s.receipt.number)
     setReceipt({ ...rec, number: generateNextReceiptNumber(existingNumbers) })
-    if (page !== "receipt-editor") setPage("transitioning-receipt")
+    setPage("receipt-editor")
   }
 
   function handleReceiptLoad(id: string) {
     const rec = duplicateReceipt(id)
     if (!rec) return
     setReceipt(rec)
-    if (page !== "receipt-editor") setPage("transitioning-receipt")
+    setPage("receipt-editor")
   }
 
   function handleReceiptReset() {
@@ -291,14 +290,14 @@ export default function App() {
     if (!rec) return
     const existingNumbers = savedAssociationReceipts.map((s) => s.receipt.number)
     setAssociationReceipt({ ...rec, number: generateNextArNumber(existingNumbers) })
-    if (page !== "association-receipt-editor") setPage("transitioning-association-receipt")
+    setPage("association-receipt-editor")
   }
 
   function handleAssociationReceiptLoad(id: string) {
     const rec = duplicateAssociationReceipt(id)
     if (!rec) return
     setAssociationReceipt(rec)
-    if (page !== "association-receipt-editor") setPage("transitioning-association-receipt")
+    setPage("association-receipt-editor")
   }
 
   function handleAssociationReceiptReset() {
@@ -347,20 +346,12 @@ export default function App() {
     )
   }
 
-  if (page === "transitioning-expense") {
-    return <NoiseTransition onComplete={() => setPage("expense-editor")} />
-  }
-
-  if (page === "transitioning-expense-back") {
-    return <NoiseTransitionBack onComplete={() => setPage("landing")} />
-  }
-
   if (page === "expense-editor") {
     return (
       <ExpenseEditor
         expense={expense}
         onChange={setExpense}
-        onBack={() => setPage("transitioning-expense-back")}
+        onBack={() => setPage("landing")}
         savedExpenses={savedExpenses}
         newNumber={newExpenseNumber}
         onSave={handleExpenseSave}
@@ -373,20 +364,12 @@ export default function App() {
     )
   }
 
-  if (page === "transitioning-receipt") {
-    return <DemonSlayerTransition onComplete={() => setPage("receipt-editor")} />
-  }
-
-  if (page === "transitioning-receipt-back") {
-    return <PillarTransition onComplete={() => setPage("landing")} />
-  }
-
   if (page === "receipt-editor") {
     return (
       <ReceiptEditor
         receipt={receipt}
         onChange={setReceipt}
-        onBack={() => setPage("transitioning-receipt-back")}
+        onBack={() => setPage("landing")}
         savedReceipts={savedReceipts}
         newNumber={newReceiptNumber}
         onSave={handleReceiptSave}
@@ -399,20 +382,12 @@ export default function App() {
     )
   }
 
-  if (page === "transitioning-association-receipt") {
-    return <NoiseTransition onComplete={() => setPage("association-receipt-editor")} />
-  }
-
-  if (page === "transitioning-association-receipt-back") {
-    return <NoiseTransitionBack onComplete={() => setPage("landing")} />
-  }
-
   if (page === "association-receipt-editor") {
     return (
       <AssociationReceiptEditor
         receipt={associationReceipt}
         onChange={setAssociationReceipt}
-        onBack={() => setPage("transitioning-association-receipt-back")}
+        onBack={() => setPage("landing")}
         savedAssociationReceipts={savedAssociationReceipts}
         newNumber={newAssociationReceiptNumber}
         onSave={handleAssociationReceiptSave}
@@ -425,14 +400,6 @@ export default function App() {
     )
   }
 
-  if (page === "transitioning") {
-    return <NoiseTransition onComplete={() => setPage("editor")} />
-  }
-
-  if (page === "transitioning-back") {
-    return <NoiseTransitionBack onComplete={() => setPage("landing")} />
-  }
-
   return (
     <PrintLayout document={<InvoicePreview invoice={invoice} />}>
       <div className="min-h-svh bg-muted/40">
@@ -440,7 +407,7 @@ export default function App() {
         <header className="sticky top-0 z-10 bg-background border-b">
           <div className="container mx-auto px-4 h-14 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <Button variant="ghost" size="icon" aria-label="Retour à l'accueil" onClick={() => setPage("transitioning-back")}>
+              <Button variant="ghost" size="icon" aria-label="Retour à l'accueil" onClick={() => setPage("landing")}>
                 <ArrowLeft className="size-4" />
               </Button>
               <div className="flex items-center gap-2">
