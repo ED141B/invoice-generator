@@ -52,19 +52,17 @@ export function useSavedReceipts() {
   }, [])
 
   const duplicateReceipt = useCallback((id: string): Receipt | null => {
-    let result: Receipt | null = null
+    const found = savedReceipts.find((s) => s.id === id)
+    if (!found) return null
     setSavedReceipts((prev) => {
-      const found = prev.find((s) => s.id === id)
-      if (!found) return prev
-      result = deepCopy(found.receipt)
       const next = prev.map((s) =>
         s.id === id ? { ...s, usageCount: s.usageCount + 1 } : s
       )
       persist(next)
       return next
     })
-    return result
-  }, [])
+    return deepCopy(found.receipt)
+  }, [savedReceipts])
 
   return { savedReceipts, saveReceipt, renameReceipt, removeReceipt, duplicateReceipt }
 }

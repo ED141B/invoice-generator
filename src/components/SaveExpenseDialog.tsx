@@ -7,6 +7,7 @@ import type { ExpenseReport } from "@/types/expense"
 
 interface Props {
   expense: ExpenseReport
+  newNumber?: string
   onSave: (title: string) => void
   onClose: () => void
 }
@@ -19,7 +20,7 @@ function defaultTitle(expense: ExpenseReport): string {
   return date ? `${employee} — ${date}` : employee
 }
 
-export function SaveExpenseDialog({ expense, onSave, onClose }: Props) {
+export function SaveExpenseDialog({ expense, newNumber, onSave, onClose }: Props) {
   const [title, setTitle] = useState(() => defaultTitle(expense))
 
   function handleSave() {
@@ -54,6 +55,12 @@ export function SaveExpenseDialog({ expense, onSave, onClose }: Props) {
             }}
           />
         </div>
+
+        {newNumber && (
+          <p className="text-sm text-muted-foreground">
+            Le numéro {expense.number} est déjà utilisé. Ce document sera enregistré sous le numéro {newNumber}.
+          </p>
+        )}
 
         <div className="flex gap-2 justify-end">
           <Button variant="outline" size="sm" onClick={onClose}>

@@ -7,6 +7,7 @@ import type { AssociationReceipt } from "@/types/associationReceipt"
 
 interface Props {
   receipt: AssociationReceipt
+  newNumber?: string
   onSave: (title: string) => void
   onClose: () => void
 }
@@ -19,7 +20,7 @@ function defaultTitle(receipt: AssociationReceipt): string {
   return date ? `${requester} — ${date}` : requester
 }
 
-export function SaveAssociationReceiptDialog({ receipt, onSave, onClose }: Props) {
+export function SaveAssociationReceiptDialog({ receipt, newNumber, onSave, onClose }: Props) {
   const [title, setTitle] = useState(() => defaultTitle(receipt))
 
   function handleSave() {
@@ -54,6 +55,12 @@ export function SaveAssociationReceiptDialog({ receipt, onSave, onClose }: Props
             }}
           />
         </div>
+
+        {newNumber && (
+          <p className="text-sm text-muted-foreground">
+            Le numéro {receipt.number} est déjà utilisé. Ce document sera enregistré sous le numéro {newNumber}.
+          </p>
+        )}
 
         <div className="flex gap-2 justify-end">
           <Button variant="outline" size="sm" onClick={onClose}>

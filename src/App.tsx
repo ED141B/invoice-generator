@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react"
+import { useState } from "react"
 import { FileText, Printer, ArrowLeft, Bookmark, Library, RotateCcw, Eye, EyeOff, PenLine, MessageSquare } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { LandingPage } from "@/components/LandingPage"
@@ -7,6 +7,7 @@ import { NoiseTransitionBack } from "@/components/NoiseTransitionBack"
 import { DemonSlayerTransition } from "@/components/DemonSlayerTransition"
 import { PillarTransition } from "@/components/PillarTransition"
 import { InvoicePreview } from "@/components/InvoicePreview"
+import { PrintLayout } from "@/components/PrintLayout"
 import { InvoiceForm } from "@/components/InvoiceForm"
 import { VoiceChatbot } from "@/components/VoiceChatbot"
 import { ReceiptEditor } from "@/components/ReceiptEditor"
@@ -26,31 +27,154 @@ import { useSavedAssociationReceipts } from "@/hooks/useSavedAssociationReceipts
 
 type Page = "landing" | "transitioning" | "transitioning-back" | "transitioning-receipt" | "transitioning-receipt-back" | "transitioning-expense" | "transitioning-expense-back" | "transitioning-association-receipt" | "transitioning-association-receipt-back" | "editor" | "receipt-editor" | "expense-editor" | "association-receipt-editor"
 
+function isSameDocument<T>(a: T, b: T): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+// Un numéro ne sert qu'une fois : renvoie le prochain numéro libre si celui du document est déjà pris.
+function replacementNumber<T extends { number: string }>(
+  document: T,
+  saved: T[],
+  generateNext: (existingNumbers: string[]) => string,
+): string | undefined {
+  const numbers = saved.map((d) => d.number)
+  const isTaken = numbers.includes(document.number) && !saved.some((d) => isSameDocument(d, document))
+  return isTaken ? generateNext(numbers) : undefined
+}
+
 export default function App() {
   const [page, setPage] = useState<Page>("landing")
-  const [invoice, setInvoice] = useState<Invoice>(createEmptyInvoice)
-  const [receipt, setReceipt] = useState<Receipt>(() => createEmptyReceipt())
-  const [expense, setExpense] = useState<ExpenseReport>(() => createEmptyExpenseReport())
-  const [associationReceipt, setAssociationReceipt] = useState<AssociationReceipt>(() => createEmptyAssociationReceipt())
+  const { savedInvoices, saveInvoice, renameInvoice, removeInvoice, duplicateInvoice } = useSavedInvoices()
+  const { savedReceipts, saveReceipt, renameReceipt, removeReceipt, duplicateReceipt } = useSavedReceipts()
+  const { savedExpenses, saveExpense, renameExpense, removeExpense, duplicateExpense, cloneSavedExpense } = useSavedExpenses()
+  const { savedAssociationReceipts, saveAssociationReceipt, renameAssociationReceipt, removeAssociationReceipt, duplicateAssociationReceipt, cloneSavedAssociationReceipt } = useSavedAssociationReceipts()
+
+  const [invoice, setInvoice] = useState<Invoice>(newInvoice)
+  const [receipt, setReceipt] = useState<Receipt>(() => newReceipt())
+  const [expense, setExpense] = useState<ExpenseReport>(newExpense)
+  const [associationReceipt, setAssociationReceipt] = useState<AssociationReceipt>(newAssociationReceipt)
   const [showSaveDialog, setShowSaveDialog] = useState(false)
   const [showReusePanel, setShowReusePanel] = useState(false)
   const [showResetConfirm, setShowResetConfirm] = useState(false)
   const [showPreview, setShowPreview] = useState(false)
   const [showManual, setShowManual] = useState(false)
 
-  const { savedInvoices, saveInvoice, renameInvoice, removeInvoice, duplicateInvoice } = useSavedInvoices()
-  const { savedReceipts, saveReceipt, renameReceipt, removeReceipt, duplicateReceipt } = useSavedReceipts()
-  const { savedExpenses, saveExpense, renameExpense, removeExpense, duplicateExpense, cloneSavedExpense } = useSavedExpenses()
-  const { savedAssociationReceipts, saveAssociationReceipt, renameAssociationReceipt, removeAssociationReceipt, duplicateAssociationReceipt, cloneSavedAssociationReceipt } = useSavedAssociationReceipts()
+  // ── Nouveaux documents : toujours le prochain numéro libre ──────────────────
 
-  const invoiceRef = useRef<Invoice>(invoice)
-  const receiptRef = useRef<Receipt>(receipt)
-  const expenseRef = useRef<ExpenseReport>(expense)
-  const associationReceiptRef = useRef<AssociationReceipt>(associationReceipt)
-  useEffect(() => { invoiceRef.current = invoice }, [invoice])
-  useEffect(() => { receiptRef.current = receipt }, [receipt])
-  useEffect(() => { expenseRef.current = expense }, [expense])
-  useEffect(() => { associationReceiptRef.current = associationReceipt }, [associationReceipt])
+  function newInvoice(): Invoice {
+    return { ...createEmptyInvoice(), number: generateNextInvoiceNumber(savedInvoices.map((s) => s.invoice.number)) }
+  }
+
+  function newReceipt(sender?: Receipt["sender"]): Receipt {
+    return { ...createEmptyReceipt(sender), number: generateNextReceiptNumber(savedReceipts.map((s) => s.receipt.number)) }
+  }
+
+  function newExpense(): ExpenseReport {
+    return { ...createEmptyExpenseReport(), number: generateNextExpenseNumber(savedExpenses.map((s) => s.expense.number)) }
+  }
+
+  function newAssociationReceipt(): AssociationReceipt {
+    return { ...createEmptyAssociationReceipt(), number: generateNextArNumber(savedAssociationReceipts.map((s) => s.receipt.number)) }
+  }
+
+  // Un document déjà sauvegardé à l'identique est terminé : on repart sur un nouveau
+  // numéro en gardant l'émetteur. Un brouillon non sauvegardé est conservé.
+
+  function handleInvoiceStart() {
+    if (savedInvoices.some((s) => isSameDocument(s.invoice, invoice))) {
+      setInvoice({
+        ...newInvoice(),
+        sender: invoice.sender,
+        vatRegime: invoice.vatRegime,
+        vatOnDebits: invoice.vatOnDebits,
+        operationType: invoice.operationType,
+        iban: invoice.iban,
+      })
+    }
+    setPage("transitioning")
+  }
+
+  function handleReceiptStart() {
+    const isDraft = Boolean(receipt.client.name || receipt.client.address || receipt.description || receipt.amountHT)
+    const isSaved = savedReceipts.some((s) => isSameDocument(s.receipt, receipt))
+    if (!isDraft || isSaved) {
+      const { name, address, email, phone, siret, vatNumber } = invoice.sender
+      setReceipt(newReceipt(name ? { name, address, email, phone, siret, vatNumber } : receipt.sender))
+    }
+    setPage("transitioning-receipt")
+  }
+
+  function handleExpenseStart() {
+    if (savedExpenses.some((s) => isSameDocument(s.expense, expense))) {
+      setExpense({ ...newExpense(), company: expense.company, vatExempt: expense.vatExempt })
+    }
+    setPage("transitioning-expense")
+  }
+
+  function handleAssociationReceiptStart() {
+    if (savedAssociationReceipts.some((s) => isSameDocument(s.receipt, associationReceipt))) {
+      setAssociationReceipt({
+        ...newAssociationReceipt(),
+        association: { ...associationReceipt.association, memberNumber: "" },
+        vatExempt: associationReceipt.vatExempt,
+      })
+    }
+    setPage("transitioning-association-receipt")
+  }
+
+  // ── Sauvegarde ──────────────────────────────────────────────────────────────
+
+  const newInvoiceNumber = replacementNumber(invoice, savedInvoices.map((s) => s.invoice), generateNextInvoiceNumber)
+
+  function handleInvoiceSave(title: string) {
+    const same = savedInvoices.find((s) => isSameDocument(s.invoice, invoice))
+    if (same) {
+      renameInvoice(same.id, title)
+      return
+    }
+    const toSave = { ...invoice, number: newInvoiceNumber ?? invoice.number }
+    saveInvoice(title, toSave)
+    setInvoice(toSave)
+  }
+
+  const newReceiptNumber = replacementNumber(receipt, savedReceipts.map((s) => s.receipt), generateNextReceiptNumber)
+
+  function handleReceiptSave(title: string) {
+    const same = savedReceipts.find((s) => isSameDocument(s.receipt, receipt))
+    if (same) {
+      renameReceipt(same.id, title)
+      return
+    }
+    const toSave = { ...receipt, number: newReceiptNumber ?? receipt.number }
+    saveReceipt(title, toSave)
+    setReceipt(toSave)
+  }
+
+  const newExpenseNumber = replacementNumber(expense, savedExpenses.map((s) => s.expense), generateNextExpenseNumber)
+
+  function handleExpenseSave(title: string) {
+    const same = savedExpenses.find((s) => isSameDocument(s.expense, expense))
+    if (same) {
+      renameExpense(same.id, title)
+      return
+    }
+    const toSave = { ...expense, number: newExpenseNumber ?? expense.number }
+    saveExpense(title, toSave)
+    setExpense(toSave)
+  }
+
+  const newAssociationReceiptNumber = replacementNumber(associationReceipt, savedAssociationReceipts.map((s) => s.receipt), generateNextArNumber)
+
+  function handleAssociationReceiptSave(title: string) {
+    const same = savedAssociationReceipts.find((s) => isSameDocument(s.receipt, associationReceipt))
+    if (same) {
+      renameAssociationReceipt(same.id, title)
+      return
+    }
+    const toSave = { ...associationReceipt, number: newAssociationReceiptNumber ?? associationReceipt.number }
+    saveAssociationReceipt(title, toSave)
+    setAssociationReceipt(toSave)
+  }
 
   // ── Invoice handlers ────────────────────────────────────────────────────────
 
@@ -72,9 +196,7 @@ export default function App() {
   }
 
   function handleInvoiceReset() {
-    const fresh = createEmptyInvoice()
-    const existingNumbers = savedInvoices.map((s) => s.invoice.number)
-    setInvoice({ ...fresh, number: generateNextInvoiceNumber(existingNumbers) })
+    setInvoice(newInvoice())
     setShowReusePanel(false)
     setShowResetConfirm(false)
   }
@@ -89,9 +211,7 @@ export default function App() {
   }
 
   function handleExpenseReset() {
-    const fresh = createEmptyExpenseReport()
-    const existingNumbers = savedExpenses.map((s) => s.expense.number)
-    setExpense({ ...fresh, number: generateNextExpenseNumber(existingNumbers) })
+    setExpense(newExpense())
   }
 
   // ── Receipt handlers ────────────────────────────────────────────────────────
@@ -112,9 +232,7 @@ export default function App() {
   }
 
   function handleReceiptReset() {
-    const fresh = createEmptyReceipt()
-    const existingNumbers = savedReceipts.map((s) => s.receipt.number)
-    setReceipt({ ...fresh, number: generateNextReceiptNumber(existingNumbers) })
+    setReceipt(newReceipt())
   }
 
   // ── Association Receipt handlers ────────────────────────────────────────────
@@ -135,9 +253,7 @@ export default function App() {
   }
 
   function handleAssociationReceiptReset() {
-    const fresh = createEmptyAssociationReceipt()
-    const existingNumbers = savedAssociationReceipts.map((s) => s.receipt.number)
-    setAssociationReceipt({ ...fresh, number: generateNextArNumber(existingNumbers) })
+    setAssociationReceipt(newAssociationReceipt())
   }
 
   // ── Panel management ────────────────────────────────────────────────────────
@@ -153,13 +269,10 @@ export default function App() {
   if (page === "landing") {
     return (
       <LandingPage
-        onStart={() => setPage("transitioning")}
-        onStartReceipt={() => {
-          setReceipt(createEmptyReceipt(invoice.sender))
-          setPage("transitioning-receipt")
-        }}
-        onStartExpense={() => setPage("transitioning-expense")}
-        onStartAssociationReceipt={() => setPage("transitioning-association-receipt")}
+        onStart={handleInvoiceStart}
+        onStartReceipt={handleReceiptStart}
+        onStartExpense={handleExpenseStart}
+        onStartAssociationReceipt={handleAssociationReceiptStart}
         savedInvoices={savedInvoices}
         onDuplicate={handleInvoiceDuplicate}
         onLoad={handleInvoiceLoad}
@@ -171,7 +284,7 @@ export default function App() {
         onReceiptDelete={removeReceipt}
         onReceiptRename={renameReceipt}
         savedExpenses={savedExpenses}
-        onExpenseDuplicate={cloneSavedExpense}
+        onExpenseDuplicate={(id) => cloneSavedExpense(id, expense.number)}
         onExpenseLoad={handleExpenseLoad}
         onExpenseDelete={removeExpense}
         onExpenseRename={renameExpense}
@@ -199,9 +312,10 @@ export default function App() {
         onChange={setExpense}
         onBack={() => setPage("transitioning-expense-back")}
         savedExpenses={savedExpenses}
-        onSave={(title) => saveExpense(title, expenseRef.current)}
+        newNumber={newExpenseNumber}
+        onSave={handleExpenseSave}
         onLoad={handleExpenseLoad}
-        onDuplicate={cloneSavedExpense}
+        onDuplicate={(id) => cloneSavedExpense(id, expense.number)}
         onDelete={removeExpense}
         onRename={renameExpense}
         onReset={handleExpenseReset}
@@ -224,7 +338,8 @@ export default function App() {
         onChange={setReceipt}
         onBack={() => setPage("transitioning-receipt-back")}
         savedReceipts={savedReceipts}
-        onSave={(title) => saveReceipt(title, receiptRef.current)}
+        newNumber={newReceiptNumber}
+        onSave={handleReceiptSave}
         onLoad={handleReceiptLoad}
         onDuplicate={handleReceiptDuplicate}
         onDelete={removeReceipt}
@@ -249,9 +364,10 @@ export default function App() {
         onChange={setAssociationReceipt}
         onBack={() => setPage("transitioning-association-receipt-back")}
         savedAssociationReceipts={savedAssociationReceipts}
-        onSave={(title) => saveAssociationReceipt(title, associationReceiptRef.current)}
+        newNumber={newAssociationReceiptNumber}
+        onSave={handleAssociationReceiptSave}
         onLoad={handleAssociationReceiptLoad}
-        onDuplicate={cloneSavedAssociationReceipt}
+        onDuplicate={(id) => cloneSavedAssociationReceipt(id, associationReceipt.number)}
         onDelete={removeAssociationReceipt}
         onRename={renameAssociationReceipt}
         onReset={handleAssociationReceiptReset}
@@ -268,141 +384,144 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-svh bg-muted/40">
-      {/* Header */}
-      <header className="sticky top-0 z-10 bg-background border-b">
-        <div className="container mx-auto px-4 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Button variant="ghost" size="icon" aria-label="Retour à l'accueil" onClick={() => setPage("transitioning-back")}>
-              <ArrowLeft className="size-4" />
-            </Button>
+    <PrintLayout document={<InvoicePreview invoice={invoice} />}>
+      <div className="min-h-svh bg-muted/40">
+        {/* Header */}
+        <header className="sticky top-0 z-10 bg-background border-b">
+          <div className="container mx-auto px-4 h-14 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <Button variant="ghost" size="icon" aria-label="Retour à l'accueil" onClick={() => setPage("transitioning-back")}>
+                <ArrowLeft className="size-4" />
+              </Button>
+              <div className="flex items-center gap-2">
+                <FileText className="size-5 text-primary" />
+                <span className="font-semibold text-sm">Invoice Generator</span>
+              </div>
+            </div>
             <div className="flex items-center gap-2">
-              <FileText className="size-5 text-primary" />
-              <span className="font-semibold text-sm">Invoice Generator</span>
+              <Button
+                variant={showReusePanel ? "default" : "outline"}
+                size="sm"
+                onClick={() => setShowReusePanel(!showReusePanel)}
+              >
+                <Library className="size-4 mr-1.5" />
+                Réutiliser
+                {savedInvoices.length > 0 && (
+                  <span className={`ml-1.5 text-xs rounded-full px-1.5 py-0.5 leading-none font-medium ${showReusePanel ? "bg-primary-foreground/20 text-primary-foreground" : "bg-primary/15 text-primary"}`}>
+                    {savedInvoices.length}
+                  </span>
+                )}
+              </Button>
+              <Button
+                variant={showManual ? "default" : "outline"}
+                size="sm"
+                onClick={() => {
+                  closeAllPanels()
+                  setShowManual(!showManual)
+                }}
+              >
+                {showManual ? <MessageSquare className="size-4 mr-1.5" /> : <PenLine className="size-4 mr-1.5" />}
+                {showManual ? "Chatbot" : "Manuel"}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  closeAllPanels()
+                  setShowPreview(!showPreview)
+                }}
+              >
+                {showPreview ? <EyeOff className="size-4 mr-1.5" /> : <Eye className="size-4 mr-1.5" />}
+                {showPreview ? "Masquer" : "Aperçu"}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowSaveDialog(true)}
+              >
+                <Bookmark className="size-4 mr-1.5" />
+                Sauvegarder
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowResetConfirm(true)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <RotateCcw className="size-4 mr-1.5" />
+                Réinitialiser
+              </Button>
+              <Button size="sm" onClick={() => window.print()}>
+                <Printer className="size-4 mr-1.5" />
+                Imprimer
+              </Button>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant={showReusePanel ? "default" : "outline"}
-              size="sm"
-              onClick={() => setShowReusePanel(!showReusePanel)}
-            >
-              <Library className="size-4 mr-1.5" />
-              Réutiliser
-              {savedInvoices.length > 0 && (
-                <span className={`ml-1.5 text-xs rounded-full px-1.5 py-0.5 leading-none font-medium ${showReusePanel ? "bg-primary-foreground/20 text-primary-foreground" : "bg-primary/15 text-primary"}`}>
-                  {savedInvoices.length}
-                </span>
-              )}
-            </Button>
-            <Button
-              variant={showManual ? "default" : "outline"}
-              size="sm"
-              onClick={() => {
-                closeAllPanels()
-                setShowManual(!showManual)
-              }}
-            >
-              {showManual ? <MessageSquare className="size-4 mr-1.5" /> : <PenLine className="size-4 mr-1.5" />}
-              {showManual ? "Chatbot" : "Manuel"}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                closeAllPanels()
-                setShowPreview(!showPreview)
-              }}
-            >
-              {showPreview ? <EyeOff className="size-4 mr-1.5" /> : <Eye className="size-4 mr-1.5" />}
-              {showPreview ? "Masquer" : "Aperçu"}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowSaveDialog(true)}
-            >
-              <Bookmark className="size-4 mr-1.5" />
-              Sauvegarder
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowResetConfirm(true)}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <RotateCcw className="size-4 mr-1.5" />
-              Réinitialiser
-            </Button>
-            <Button size="sm" onClick={() => window.print()}>
-              <Printer className="size-4 mr-1.5" />
-              Imprimer
-            </Button>
-          </div>
-        </div>
-      </header>
+        </header>
 
-      {/* Contenu */}
-      {showReusePanel ? (
-        <main className="container mx-auto px-4 py-8">
-          <div className="space-y-4 animate-in fade-in duration-200">
-            <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
-              Réutiliser une facture
-            </h2>
-            <SavedInvoicesPanel
-              savedInvoices={savedInvoices}
-              onDuplicate={handleInvoiceDuplicate}
-              onLoad={handleInvoiceLoad}
-              onDelete={removeInvoice}
-              onRename={renameInvoice}
-            />
-          </div>
-        </main>
-      ) : showPreview ? (
-        <main className="container mx-auto px-4 py-8">
-          <div className="max-w-3xl mx-auto animate-in fade-in duration-200">
-            <InvoicePreview invoice={invoice} />
-          </div>
-        </main>
-      ) : showManual ? (
-        <main className="container mx-auto px-4 py-8 animate-in fade-in duration-200">
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start">
-            <div>
-              <h2 className="text-sm font-medium text-muted-foreground mb-4 uppercase tracking-wider">Édition manuelle</h2>
-              <InvoiceForm invoice={invoice} onChange={setInvoice} />
+        {/* Contenu */}
+        {showReusePanel ? (
+          <main className="container mx-auto px-4 py-8">
+            <div className="space-y-4 animate-in fade-in duration-200">
+              <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
+                Réutiliser une facture
+              </h2>
+              <SavedInvoicesPanel
+                savedInvoices={savedInvoices}
+                onDuplicate={handleInvoiceDuplicate}
+                onLoad={handleInvoiceLoad}
+                onDelete={removeInvoice}
+                onRename={renameInvoice}
+              />
             </div>
-            <div className="xl:sticky xl:top-22">
-              <h2 className="text-sm font-medium text-muted-foreground mb-4 uppercase tracking-wider">Aperçu en temps réel</h2>
+          </main>
+        ) : showPreview ? (
+          <main className="container mx-auto px-4 py-8">
+            <div className="max-w-3xl mx-auto animate-in fade-in duration-200">
               <InvoicePreview invoice={invoice} />
             </div>
-          </div>
-        </main>
-      ) : (
-        <div className="flex overflow-hidden">
-          <VoiceChatbot invoice={invoice} onChange={setInvoice} />
-          <main className="flex-1 overflow-y-auto p-6">
-            <InvoicePreview invoice={invoice} />
           </main>
-        </div>
-      )}
+        ) : showManual ? (
+          <main className="container mx-auto px-4 py-8 animate-in fade-in duration-200">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start">
+              <div>
+                <h2 className="text-sm font-medium text-muted-foreground mb-4 uppercase tracking-wider">Édition manuelle</h2>
+                <InvoiceForm invoice={invoice} onChange={setInvoice} />
+              </div>
+              <div className="xl:sticky xl:top-22">
+                <h2 className="text-sm font-medium text-muted-foreground mb-4 uppercase tracking-wider">Aperçu en temps réel</h2>
+                <InvoicePreview invoice={invoice} />
+              </div>
+            </div>
+          </main>
+        ) : (
+          <div className="flex overflow-hidden">
+            <VoiceChatbot invoice={invoice} onChange={setInvoice} />
+            <main className="flex-1 overflow-y-auto p-6">
+              <InvoicePreview invoice={invoice} />
+            </main>
+          </div>
+        )}
 
-      {showSaveDialog && (
-        <SaveInvoiceDialog
-          invoice={invoice}
-          onSave={(title) => saveInvoice(title, invoiceRef.current)}
-          onClose={() => setShowSaveDialog(false)}
-        />
-      )}
+        {showSaveDialog && (
+          <SaveInvoiceDialog
+            invoice={invoice}
+            newNumber={newInvoiceNumber}
+            onSave={handleInvoiceSave}
+            onClose={() => setShowSaveDialog(false)}
+          />
+        )}
 
-      {showResetConfirm && (
-        <ConfirmDialog
-          title="Réinitialiser la facture"
-          message="Êtes-vous sûr ? Les modifications non sauvegardées seront perdues. Les factures déjà sauvegardées dans l'historique ne seront pas affectées."
-          confirmLabel="Oui, réinitialiser"
-          onConfirm={handleInvoiceReset}
-          onCancel={() => setShowResetConfirm(false)}
-        />
-      )}
-    </div>
+        {showResetConfirm && (
+          <ConfirmDialog
+            title="Réinitialiser la facture"
+            message="Êtes-vous sûr ? Les modifications non sauvegardées seront perdues. Les factures déjà sauvegardées dans l'historique ne seront pas affectées."
+            confirmLabel="Oui, réinitialiser"
+            onConfirm={handleInvoiceReset}
+            onCancel={() => setShowResetConfirm(false)}
+          />
+        )}
+      </div>
+    </PrintLayout>
   )
 }

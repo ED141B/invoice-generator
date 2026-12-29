@@ -50,13 +50,14 @@ export function useVoiceAgent({ invoice, onChange, apiKey }: UseVoiceAgentProps)
         "update_client": (inv, input) => ({
           ...inv,
           client: {
+            ...inv.client,
             name: (input.name as string) ?? inv.client.name,
             address: (input.address as string) ?? inv.client.address,
             email: (input.email as string) ?? inv.client.email,
           },
         }),
         "add_item": (inv, input) => {
-          const item = createEmptyItem()
+          const item = createEmptyItem(inv.items.at(-1)?.taxRate)
           item.description = (input.description as string) ?? ""
           item.quantity = typeof input.quantity === "number" ? input.quantity : 1
           item.unitPrice = typeof input.unitPrice === "number" ? input.unitPrice : 0
@@ -65,10 +66,10 @@ export function useVoiceAgent({ invoice, onChange, apiKey }: UseVoiceAgentProps)
             : [...inv.items, item]
           return { ...inv, items }
         },
-        "remove_all_items": (inv) => ({ ...inv, items: [createEmptyItem()] }),
+        "remove_all_items": (inv) => ({ ...inv, items: [createEmptyItem(inv.items.at(-1)?.taxRate)] }),
         "set_tax_rate": (inv, input) => ({
           ...inv,
-          taxRate: typeof input.rate === "number" ? input.rate : inv.taxRate,
+          items: inv.items.map((item) => ({ ...item, taxRate: typeof input.rate === "number" ? input.rate : item.taxRate })),
         }),
         "set_notes": (inv, input) => ({
           ...inv,

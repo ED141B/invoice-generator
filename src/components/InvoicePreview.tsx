@@ -1,5 +1,5 @@
 import { Separator } from "@/components/ui/separator"
-import { computeTotals, type Invoice } from "@/types/invoice"
+import { computeLineTotal, computeTotals, OPERATION_TYPES, type Invoice } from "@/types/invoice"
 import { formatDate } from "@/lib/utils"
 
 interface Props {
@@ -7,12 +7,16 @@ interface Props {
 }
 
 const fmt = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" })
+const fmtRate = (rate: number) => `${rate.toLocaleString("fr-FR")} %`
 
 export function InvoicePreview({ invoice }: Props) {
-  const { subtotal, tax, total } = computeTotals(invoice.items, invoice.taxRate)
+  const { gross, discount, subtotal, taxes, total } = computeTotals(invoice)
+  const hasVat = invoice.vatRegime === "normal"
+  const isProfessional = invoice.client.type === "professional"
+  const isSoleTrader = /^(EI|entrepreneur individuel)$/i.test(invoice.sender.legalForm.trim())
 
   return (
-    <div className="bg-white text-gray-900 rounded-xl border shadow-sm p-8 space-y-8 print:shadow-none print:rounded-none print:border-none">
+    <div className="bg-white text-gray-900 rounded-xl border shadow-sm p-8 space-y-8 print:p-0 print:space-y-5 print:shadow-none print:rounded-none print:border-none">
 
       {/* En-tête */}
       <div className="flex justify-between items-start gap-4">
@@ -23,6 +27,12 @@ export function InvoicePreview({ invoice }: Props) {
         <div className="text-right text-sm space-y-0.5">
           <p><span className="text-gray-500">Date d'émission :</span> {formatDate(invoice.date)}</p>
           <p><span className="text-gray-500">Date d'échéance :</span> {formatDate(invoice.dueDate)}</p>
+          {invoice.supplyDate && (
+            <p><span className="text-gray-500">Date de prestation / livraison :</span> {formatDate(invoice.supplyDate)}</p>
+          )}
+          {invoice.orderNumber && (
+            <p><span className="text-gray-500">N° de commande :</span> {invoice.orderNumber}</p>
+          )}
         </div>
       </div>
 
@@ -33,6 +43,12 @@ export function InvoicePreview({ invoice }: Props) {
         <div className="space-y-0.5">
           <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Émetteur</p>
           <p className="font-semibold">{invoice.sender.name || "—"}</p>
+          {invoice.sender.legalForm && (
+            <p className="text-gray-600">
+              {isSoleTrader ? "Entrepreneur individuel (EI)" : invoice.sender.legalForm}
+              {!isSoleTrader && invoice.sender.capital && ` au capital de ${invoice.sender.capital}`}
+            </p>
+          )}
           <p className="text-gray-600 whitespace-pre-line">{invoice.sender.address}</p>
           {invoice.sender.siret && (
             <p className="text-gray-600">SIRET : {invoice.sender.siret}</p>
@@ -47,6 +63,11 @@ export function InvoicePreview({ invoice }: Props) {
           <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Client</p>
           <p className="font-semibold">{invoice.client.name || "—"}</p>
           <p className="text-gray-600 whitespace-pre-line">{invoice.client.address}</p>
+          {invoice.client.deliveryAddress && (
+            <p className="text-gray-600">Livraison : {invoice.client.deliveryAddress}</p>
+          )}
+          {isProfessional && invoice.client.siren && <p className="text-gray-600">SIREN : {invoice.client.siren}</p>}
+          {isProfessional && invoice.client.vatNumber && <p className="text-gray-600">N° TVA : {invoice.client.vatNumber}</p>}
           {invoice.client.email && <p className="text-gray-600">{invoice.client.email}</p>}
         </div>
       </div>
@@ -61,6 +82,7 @@ export function InvoicePreview({ invoice }: Props) {
               <th className="pb-2 font-medium">Désignation</th>
               <th className="pb-2 font-medium text-right w-16">Qté</th>
               <th className="pb-2 font-medium text-right w-28">Prix unit. HT</th>
+              {hasVat && <th className="pb-2 font-medium text-right w-16">TVA</th>}
               <th className="pb-2 font-medium text-right w-28">Total HT</th>
             </tr>
           </thead>
@@ -70,7 +92,8 @@ export function InvoicePreview({ invoice }: Props) {
                 <td className="py-2.5">{item.description || <span className="text-gray-300 italic">Sans description</span>}</td>
                 <td className="py-2.5 text-right text-gray-600">{item.quantity}</td>
                 <td className="py-2.5 text-right text-gray-600">{fmt.format(item.unitPrice)}</td>
-                <td className="py-2.5 text-right font-medium">{fmt.format(item.quantity * item.unitPrice)}</td>
+                {hasVat && <td className="py-2.5 text-right text-gray-600">{fmtRate(item.taxRate)}</td>}
+                <td className="py-2.5 text-right font-medium">{fmt.format(computeLineTotal(item))}</td>
               </tr>
             ))}
           </tbody>
@@ -80,20 +103,42 @@ export function InvoicePreview({ invoice }: Props) {
       {/* Totaux */}
       <div className="flex justify-end">
         <div className="w-64 space-y-2 text-sm">
+          {discount > 0 && (
+            <>
+              <div className="flex justify-between text-gray-600">
+                <span>Total brut HT</span>
+                <span>{fmt.format(gross)}</span>
+              </div>
+              <div className="flex justify-between text-gray-600">
+                <span>Remise ({fmtRate(invoice.discountRate)})</span>
+                <span>− {fmt.format(discount)}</span>
+              </div>
+            </>
+          )}
           <div className="flex justify-between text-gray-600">
-            <span>Sous-total HT</span>
+            <span>Total HT</span>
             <span>{fmt.format(subtotal)}</span>
           </div>
-          <div className="flex justify-between text-gray-600">
-            <span>TVA ({invoice.taxRate}%)</span>
-            <span>{fmt.format(tax)}</span>
-          </div>
+          {hasVat && taxes.map(({ rate, base, tax }) => (
+            <div key={rate} className="flex justify-between text-gray-600">
+              <span>TVA {fmtRate(rate)}{taxes.length > 1 && ` sur ${fmt.format(base)}`}</span>
+              <span>{fmt.format(tax)}</span>
+            </div>
+          ))}
           <Separator />
           <div className="flex justify-between font-bold text-base">
-            <span>Total TTC</span>
+            <span>{hasVat ? "Total TTC" : "Net à payer"}</span>
             <span>{fmt.format(total)}</span>
           </div>
         </div>
+      </div>
+
+      {/* Mentions liées à l'opération */}
+      <div className="text-sm text-gray-700 space-y-1 empty:hidden">
+        {invoice.vatRegime === "franchise" && <p>TVA non applicable, art. 293 B du code général des impôts</p>}
+        {invoice.vatRegime === "reverseCharge" && <p>Autoliquidation</p>}
+        {invoice.operationType && <p>Nature de l'opération : {OPERATION_TYPES[invoice.operationType].toLowerCase()}</p>}
+        {hasVat && invoice.vatOnDebits && <p>Option pour le paiement de la taxe d'après les débits</p>}
       </div>
 
       {/* Notes */}
@@ -124,7 +169,7 @@ export function InvoicePreview({ invoice }: Props) {
       {/* MENTIONS LÉGALES OBLIGATOIRES — texte fixe, non modifiable */}
       <div className="space-y-3 text-xs text-gray-500 border-t pt-4">
         <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
-          2. Mentions légales obligatoires (Art. L441-10 du Code de Commerce)
+          2. Mentions légales obligatoires{isProfessional && " (Art. L441-10 du Code de Commerce)"}
         </p>
         <p>
           <span className="font-semibold text-gray-600">Pénalités de retard : </span>
@@ -132,17 +177,25 @@ export function InvoicePreview({ invoice }: Props) {
           le taux d'intérêt légal en vigueur (taux légal × 3), exigibles dès le lendemain de la date
           d'échéance, sans qu'un rappel soit nécessaire.
         </p>
-        <p>
-          <span className="font-semibold text-gray-600">Indemnité forfaitaire pour frais de recouvrement : </span>
-          Conformément à l'article D441-5 du Code de Commerce, une indemnité forfaitaire de 40 € sera
-          due de plein droit en cas de retard de paiement. Une indemnité complémentaire pourra être
-          réclamée, sur justificatifs, lorsque les frais de recouvrement exposés sont supérieurs à
-          ce montant forfaitaire.
-        </p>
+        {isProfessional && (
+          <p>
+            <span className="font-semibold text-gray-600">Indemnité forfaitaire pour frais de recouvrement : </span>
+            Conformément à l'article D441-5 du Code de Commerce, une indemnité forfaitaire de 40 € sera
+            due de plein droit en cas de retard de paiement. Une indemnité complémentaire pourra être
+            réclamée, sur justificatifs, lorsque les frais de recouvrement exposés sont supérieurs à
+            ce montant forfaitaire.
+          </p>
+        )}
         <p>
           <span className="font-semibold text-gray-600">Escompte pour paiement anticipé : </span>
           Aucun escompte n'est accordé pour paiement anticipé.
         </p>
+        {invoice.sender.insurance && (
+          <p className="whitespace-pre-line">
+            <span className="font-semibold text-gray-600">Assurance professionnelle : </span>
+            {invoice.sender.insurance}
+          </p>
+        )}
       </div>
 
     </div>

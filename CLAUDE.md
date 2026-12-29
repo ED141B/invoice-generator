@@ -51,19 +51,20 @@ Tout l'état de la facture vit dans `App.tsx` comme un seul objet `Invoice` déf
 ```ts
 // Résumé du type Invoice
 {
-  number, date, dueDate,
-  sender: { name, address, email, phone },
-  client: { name, address, email },
-  items: InvoiceItem[],   // { id, description, quantity, unitPrice }
-  notes,
-  taxRate                 // en pourcentage, ex: 20
+  number, date, dueDate, supplyDate, orderNumber,
+  sender: { name, address, email, phone, siret, vatNumber, legalForm, capital, insurance },
+  client: { type, name, address, deliveryAddress, email, siren, vatNumber },
+  items: InvoiceItem[],   // { id, description, quantity, unitPrice, taxRate } — TVA par ligne, en %
+  notes, discountRate,
+  vatRegime,              // "normal" | "franchise" | "reverseCharge"
+  vatOnDebits, operationType, paymentMethod, iban
 }
 ```
 
 **Fonctions utilitaires disponibles dans `invoice.ts` :**
 - `createEmptyInvoice()` — facture vierge avec date du jour
 - `createEmptyItem()` — ligne de prestation avec id unique
-- `computeTotals(items, taxRate)` — retourne `{ subtotal, tax, total }`
+- `computeTotals(invoice)` — retourne `{ gross, discount, subtotal, taxes, tax, total }` (`taxes` : détail par taux)
 
 **Pattern obligatoire pour les composants d'édition :**
 ```tsx

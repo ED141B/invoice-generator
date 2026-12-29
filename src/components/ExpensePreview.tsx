@@ -1,5 +1,5 @@
 import { Separator } from "@/components/ui/separator"
-import { computeExpenseTotals, computeItemTTC, computeArchiveDate, type ExpenseReport } from "@/types/expense"
+import { computeExpenseTotals, computeItemTTC, computeItemTVA, computeArchiveDate, type ExpenseReport } from "@/types/expense"
 import { formatDate } from "@/lib/utils"
 
 interface Props {
@@ -10,7 +10,7 @@ const fmt = new Intl.NumberFormat("fr-CH", { style: "currency", currency: "CHF" 
 
 export function ExpensePreview({ expense }: Props) {
   const { totalHT, totalTVA, totalTTC } = computeExpenseTotals(expense.items)
-  const archiveDate = expense.archiveDate || computeArchiveDate(expense.periodEnd)
+  const archiveDate = computeArchiveDate(expense.periodEnd)
 
   return (
     <div className="bg-white text-gray-900 rounded-xl border shadow-sm p-8 space-y-8 print:shadow-none print:rounded-none print:border-none">
@@ -101,7 +101,7 @@ export function ExpensePreview({ expense }: Props) {
           <tbody>
             {expense.items.map((item) => {
               const ttc = computeItemTTC(item.amountHT, item.taxRate)
-              const tva = Math.round((ttc - item.amountHT) * 100) / 100
+              const tva = computeItemTVA(item.amountHT, item.taxRate)
               return (
                 <tr key={item.id} className="border-b border-gray-100 last:border-0">
                   <td className="py-2 pr-2 text-gray-600 whitespace-nowrap">{formatDate(item.date)}</td>
@@ -122,11 +122,7 @@ export function ExpensePreview({ expense }: Props) {
                   </td>
                   <td className="py-2 pr-2 text-right text-gray-600 whitespace-nowrap">{fmt.format(item.amountHT)}</td>
                   <td className="py-2 pr-2 text-right text-gray-500 whitespace-nowrap text-xs">
-                    {expense.vatExempt ? (
-                      <span className="text-gray-400">—</span>
-                    ) : (
-                      <>{item.taxRate}%<br />{fmt.format(tva)}</>
-                    )}
+                    {item.taxRate}%<br />{fmt.format(tva)}
                   </td>
                   <td className="py-2 text-right font-medium whitespace-nowrap">{fmt.format(ttc)}</td>
                 </tr>
@@ -143,21 +139,14 @@ export function ExpensePreview({ expense }: Props) {
             <span>Total HT</span>
             <span>{fmt.format(totalHT)}</span>
           </div>
-          {expense.vatExempt ? (
-            <div className="flex justify-between text-gray-500 text-xs italic">
-              <span>TVA</span>
-              <span>Exonéré (art. 10 LTVA)</span>
-            </div>
-          ) : (
-            <div className="flex justify-between text-gray-600">
-              <span>Total TVA</span>
-              <span>{fmt.format(totalTVA)}</span>
-            </div>
-          )}
+          <div className="flex justify-between text-gray-600">
+            <span>Total TVA{expense.vatExempt && " (non récupérable)"}</span>
+            <span>{fmt.format(totalTVA)}</span>
+          </div>
           <Separator />
           <div className="flex justify-between font-bold text-base">
-            <span>Total {expense.vatExempt ? "HT" : "TTC"} (CHF)</span>
-            <span>{fmt.format(expense.vatExempt ? totalHT : totalTTC)}</span>
+            <span>Total TTC (CHF)</span>
+            <span>{fmt.format(totalTTC)}</span>
           </div>
         </div>
       </div>
@@ -210,12 +199,12 @@ export function ExpensePreview({ expense }: Props) {
         </p>
         <p>
           {expense.vatExempt
-            ? "L'association est exonérée de la TVA conformément à l'art. 10 LTVA. Aucun montant de TVA n'est récupérable."
+            ? "L'association est exonérée de la TVA conformément à l'art. 10 LTVA. La TVA payée aux fournisseurs n'est pas récupérable et reste comprise dans le total."
             : `Les taux de TVA appliqués sont conformes à la LTVA : taux normal 8,1 % · hébergement 3,8 % · taux réduit 2,6 %.${expense.company.vatNumber ? ` Assujetti sous N° ${expense.company.vatNumber}.` : ""}`
           }
         </p>
         <p>
-          Les justificatifs originaux doivent être conservés pendant <span className="font-medium text-gray-600">10 ans</span> (art. 958f CO).
+          Les justificatifs originaux doivent être conservés pendant <span className="font-medium text-gray-600">10 ans</span> à partir de la fin de l'exercice comptable (art. 958f CO, exercice clos au 31 décembre).
           Date limite d'archivage : <span className="font-medium text-gray-600">{formatDate(archiveDate)}</span>.
         </p>
         <p>

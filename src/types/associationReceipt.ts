@@ -28,6 +28,7 @@ export interface AssociationReceiptItem {
   date: string
   description: string
   amountHT: number
+  amountEntry: "HT" | "TTC"
   taxRate: SwissTaxRateAr
   receiptRef: string
   paymentMethod: ArPaymentMethod
@@ -54,7 +55,6 @@ export interface AssociationReceipt {
   vatExempt: boolean
   items: AssociationReceiptItem[]
   currency: "CHF"
-  archiveDate: string
   notes: string
 }
 
@@ -66,20 +66,26 @@ export function computeArItemTTC(amountHT: number, taxRate: number) {
   return round2(amountHT * (1 + taxRate / 100))
 }
 
+// 4 décimales : avec 2, certains TTC (ex. 5.00 à 8,1 %) seraient impossibles à retrouver
+export function computeArItemHT(amountTTC: number, taxRate: number) {
+  return Math.round((amountTTC / (1 + taxRate / 100)) * 10000) / 10000
+}
+
+export function computeArItemTVA(amountHT: number, taxRate: number) {
+  return round2(computeArItemTTC(amountHT, taxRate) - round2(amountHT))
+}
+
 export function computeArTotals(items: AssociationReceiptItem[]) {
-  const totalHT = round2(items.reduce((sum, item) => sum + item.amountHT, 0))
+  const totalHT = round2(items.reduce((sum, item) => sum + round2(item.amountHT), 0))
   const totalTTC = round2(items.reduce((sum, item) => sum + computeArItemTTC(item.amountHT, item.taxRate), 0))
   const totalTVA = round2(totalTTC - totalHT)
   return { totalHT, totalTVA, totalTTC }
 }
 
+// Art. 958f CO : 10 ans à partir de la fin de l'exercice (exercice = année civile)
 export function computeArArchiveDate(date: string): string {
   if (!date) return ""
-  const d = new Date(date + "T00:00:00")
-  const y = d.getFullYear() + 10
-  const m = String(d.getMonth() + 1).padStart(2, "0")
-  const day = String(d.getDate()).padStart(2, "0")
-  return `${y}-${m}-${day}`
+  return `${Number(date.slice(0, 4)) + 10}-12-31`
 }
 
 export function createEmptyArItem(): AssociationReceiptItem {
@@ -88,6 +94,7 @@ export function createEmptyArItem(): AssociationReceiptItem {
     date: new Date().toISOString().split("T")[0],
     description: "",
     amountHT: 0,
+    amountEntry: "HT",
     taxRate: 8.1,
     receiptRef: "",
     paymentMethod: "Avancée personnelle",
@@ -109,10 +116,9 @@ export function generateNextArNumber(existingNumbers: string[]): string {
 
 export function normalizeAssociationReceipt(data: Partial<AssociationReceipt>): AssociationReceipt {
   const today = new Date().toISOString().split("T")[0]
-  const date = data.date ?? today
   return {
     number: data.number ?? `RAS-${new Date().getFullYear()}-001`,
-    date,
+    date: data.date ?? today,
     association: {
       name: data.association?.name ?? "",
       address: data.association?.address ?? "",
@@ -137,6 +143,7 @@ export function normalizeAssociationReceipt(data: Partial<AssociationReceipt>): 
           date: item.date ?? today,
           description: item.description ?? "",
           amountHT: typeof item.amountHT === "number" ? item.amountHT : 0,
+          amountEntry: item.amountEntry === "TTC" ? "TTC" : "HT",
           taxRate: SWISS_TAX_RATES_AR.includes(item.taxRate as SwissTaxRateAr)
             ? (item.taxRate as SwissTaxRateAr)
             : 8.1,
@@ -147,7 +154,6 @@ export function normalizeAssociationReceipt(data: Partial<AssociationReceipt>): 
         }))
       : [createEmptyArItem()],
     currency: "CHF",
-    archiveDate: data.archiveDate ?? computeArArchiveDate(date),
     notes: data.notes ?? "",
   }
 }
@@ -165,7 +171,6 @@ export function createEmptyAssociationReceipt(): AssociationReceipt {
     vatExempt: false,
     items: [createEmptyArItem()],
     currency: "CHF",
-    archiveDate: computeArArchiveDate(today),
     notes: "",
   }
 }

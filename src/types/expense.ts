@@ -47,6 +47,7 @@ export interface ExpenseItem {
   category: ExpenseCategory
   description: string
   amountHT: number
+  amountEntry: "HT" | "TTC"
   taxRate: SwissTaxRate
   receiptRef: string
   paymentMethod: ExpensePaymentMethod
@@ -74,7 +75,6 @@ export interface ExpenseReport {
   budgetPost: string
   associativeReason: string
   vatExempt: boolean
-  archiveDate: string
   items: ExpenseItem[]
   notes: string
   notesHtml: string
@@ -89,8 +89,17 @@ export function computeItemTTC(amountHT: number, taxRate: number) {
   return round2(amountHT * (1 + taxRate / 100))
 }
 
+// 4 décimales : avec 2, certains TTC (ex. 5.00 à 8,1 %) seraient impossibles à retrouver
+export function computeItemHT(amountTTC: number, taxRate: number) {
+  return Math.round((amountTTC / (1 + taxRate / 100)) * 10000) / 10000
+}
+
+export function computeItemTVA(amountHT: number, taxRate: number) {
+  return round2(computeItemTTC(amountHT, taxRate) - round2(amountHT))
+}
+
 export function computeExpenseTotals(items: ExpenseItem[]) {
-  const totalHT = round2(items.reduce((sum, item) => sum + item.amountHT, 0))
+  const totalHT = round2(items.reduce((sum, item) => sum + round2(item.amountHT), 0))
   const totalTTC = round2(items.reduce((sum, item) => sum + computeItemTTC(item.amountHT, item.taxRate), 0))
   const totalTVA = round2(totalTTC - totalHT)
   return { totalHT, totalTVA, totalTTC }
@@ -103,6 +112,7 @@ export function createEmptyExpenseItem(): ExpenseItem {
     category: "Autre",
     description: "",
     amountHT: 0,
+    amountEntry: "HT",
     taxRate: 8.1,
     receiptRef: "",
     paymentMethod: "Carte d'entreprise",
@@ -110,11 +120,10 @@ export function createEmptyExpenseItem(): ExpenseItem {
   }
 }
 
+// Art. 958f CO : 10 ans à partir de la fin de l'exercice (exercice = année civile)
 export function computeArchiveDate(periodEnd: string): string {
   if (!periodEnd) return ""
-  const d = new Date(periodEnd)
-  d.setFullYear(d.getFullYear() + 10)
-  return d.toISOString().split("T")[0]
+  return `${Number(periodEnd.slice(0, 4)) + 10}-12-31`
 }
 
 export function generateNextExpenseNumber(existingNumbers: string[]): string {
@@ -142,11 +151,10 @@ function escapeHtml(value: string): string {
 
 export function normalizeExpenseReport(data: Partial<ExpenseReport>): ExpenseReport {
   const today = new Date().toISOString().split("T")[0]
-  const periodEnd = data.periodEnd ?? today
   return {
     number: data.number ?? `NDF-${new Date().getFullYear()}-001`,
     periodStart: data.periodStart ?? today,
-    periodEnd,
+    periodEnd: data.periodEnd ?? today,
     company: {
       name: data.company?.name ?? "",
       address: data.company?.address ?? "",
@@ -164,7 +172,6 @@ export function normalizeExpenseReport(data: Partial<ExpenseReport>): ExpenseRep
     budgetPost: data.budgetPost ?? "",
     associativeReason: data.associativeReason ?? "",
     vatExempt: data.vatExempt ?? false,
-    archiveDate: data.archiveDate ?? computeArchiveDate(periodEnd),
     items: data.items?.length
       ? data.items.map((item) => ({
           id: item.id ?? crypto.randomUUID(),
@@ -174,6 +181,7 @@ export function normalizeExpenseReport(data: Partial<ExpenseReport>): ExpenseRep
             : "Autre",
           description: item.description ?? "",
           amountHT: typeof item.amountHT === "number" ? item.amountHT : 0,
+          amountEntry: item.amountEntry === "TTC" ? "TTC" : "HT",
           taxRate: SWISS_TAX_RATES.includes(item.taxRate as SwissTaxRate)
             ? (item.taxRate as SwissTaxRate)
             : 8.1,
@@ -205,7 +213,6 @@ export function createEmptyExpenseReport(): ExpenseReport {
     budgetPost: "",
     associativeReason: "",
     vatExempt: false,
-    archiveDate: computeArchiveDate(today),
     items: [createEmptyExpenseItem()],
     notes: "",
     notesHtml: "",

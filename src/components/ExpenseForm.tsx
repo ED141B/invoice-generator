@@ -19,8 +19,9 @@ import {
   EXPENSE_PAYMENT_METHODS,
   EXPENSE_PAYMENT_TYPES,
   BUDGET_POSTS,
+  computeExpenseTotals,
+  computeItemHT,
   computeItemTTC,
-  computeArchiveDate,
   createEmptyExpenseItem,
   type ExpenseReport,
   type ExpenseItem,
@@ -36,6 +37,16 @@ interface Props {
 }
 
 const fmtCHF = new Intl.NumberFormat("fr-CH", { style: "currency", currency: "CHF" })
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/\n/g, "<br>")
+}
 
 export function ExpenseForm({ expense, onChange }: Props) {
   const notesEditorRef = useRef<HTMLDivElement>(null)
@@ -72,22 +83,27 @@ export function ExpenseForm({ expense, onChange }: Props) {
     })
   }
 
+  function updateItem(id: string, changes: Partial<ExpenseItem>) {
+    onChange({
+      ...expense,
+      items: expense.items.map((item) => (item.id === id ? { ...item, ...changes } : item)),
+    })
+  }
+
+  // Le montant saisi par l'utilisateur (HT ou TTC) reste fixe quand le taux change
+  function setTaxRate(item: ExpenseItem, taxRate: SwissTaxRate) {
+    const amountHT = item.amountEntry === "TTC"
+      ? computeItemHT(computeItemTTC(item.amountHT, item.taxRate), taxRate)
+      : item.amountHT
+    updateItem(item.id, { taxRate, amountHT })
+  }
+
   function addItem() {
     onChange({ ...expense, items: [...expense.items, createEmptyExpenseItem()] })
   }
 
   function removeItem(id: string) {
     onChange({ ...expense, items: expense.items.filter((item) => item.id !== id) })
-  }
-
-  function escapeHtml(value: string): string {
-    return value
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;")
-      .replace(/\n/g, "<br>")
   }
 
   function sanitizeNotesHtml(html: string): string {
@@ -175,14 +191,7 @@ export function ExpenseForm({ expense, onChange }: Props) {
                 id="ndf-end"
                 type="date"
                 value={expense.periodEnd}
-                onChange={(e) => {
-                  const newEnd = e.target.value
-                  onChange({
-                    ...expense,
-                    periodEnd: newEnd,
-                    archiveDate: expense.archiveDate || computeArchiveDate(newEnd),
-                  })
-                }}
+                onChange={(e) => set("periodEnd", e.target.value)}
               />
             </div>
           </div>
@@ -399,8 +408,8 @@ export function ExpenseForm({ expense, onChange }: Props) {
                     type="number"
                     min={0}
                     step={0.01}
-                    value={item.amountHT}
-                    onChange={(e) => setItem(item.id, "amountHT", parseFloat(e.target.value) || 0)}
+                    value={Math.round(item.amountHT * 100) / 100}
+                    onChange={(e) => updateItem(item.id, { amountHT: parseFloat(e.target.value) || 0, amountEntry: "HT" })}
                     onFocus={(e) => e.target.select()}
                   />
                 </div>
@@ -408,7 +417,7 @@ export function ExpenseForm({ expense, onChange }: Props) {
                   <Label className="text-xs">TVA suisse</Label>
                   <Select
                     value={String(item.taxRate)}
-                    onValueChange={(v) => setItem(item.id, "taxRate", parseFloat(v) as SwissTaxRate)}
+                    onValueChange={(v) => setTaxRate(item, parseFloat(v) as SwissTaxRate)}
                   >
                     <SelectTrigger>
                       <SelectValue />
@@ -423,11 +432,17 @@ export function ExpenseForm({ expense, onChange }: Props) {
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs">TTC (CHF)</Label>
+                  <Label className="text-xs">ou montant TTC (CHF)</Label>
                   <Input
-                    value={fmtCHF.format(computeItemTTC(item.amountHT, item.taxRate))}
-                    readOnly
-                    className="bg-muted text-muted-foreground cursor-default"
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    value={computeItemTTC(item.amountHT, item.taxRate)}
+                    onChange={(e) => updateItem(item.id, {
+                      amountHT: computeItemHT(parseFloat(e.target.value) || 0, item.taxRate),
+                      amountEntry: "TTC",
+                    })}
+                    onFocus={(e) => e.target.select()}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -486,22 +501,21 @@ export function ExpenseForm({ expense, onChange }: Props) {
 
           {/* Totaux */}
           {(() => {
-            const totalHT = expense.items.reduce((s, i) => s + i.amountHT, 0)
-            const totalTTC = expense.items.reduce((s, i) => s + computeItemTTC(i.amountHT, i.taxRate), 0)
+            const { totalHT, totalTVA, totalTTC } = computeExpenseTotals(expense.items)
             return (
               <div className="flex justify-end">
                 <div className="space-y-1 text-sm w-64">
                   <div className="flex justify-between text-muted-foreground">
                     <span>Total HT</span>
-                    <span>{fmtCHF.format(Math.round(totalHT * 100) / 100)}</span>
+                    <span>{fmtCHF.format(totalHT)}</span>
                   </div>
                   <div className="flex justify-between text-muted-foreground">
                     <span>Total TVA</span>
-                    <span>{fmtCHF.format(Math.round((totalTTC - totalHT) * 100) / 100)}</span>
+                    <span>{fmtCHF.format(totalTVA)}</span>
                   </div>
                   <div className="flex justify-between font-bold text-base border-t pt-1">
                     <span>Total TTC</span>
-                    <span>{fmtCHF.format(Math.round(totalTTC * 100) / 100)}</span>
+                    <span>{fmtCHF.format(totalTTC)}</span>
                   </div>
                 </div>
               </div>

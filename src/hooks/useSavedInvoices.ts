@@ -52,19 +52,17 @@ export function useSavedInvoices() {
   }, [])
 
   const duplicateInvoice = useCallback((id: string): Invoice | null => {
-    let result: Invoice | null = null
+    const found = savedInvoices.find((s) => s.id === id)
+    if (!found) return null
     setSavedInvoices((prev) => {
-      const found = prev.find((s) => s.id === id)
-      if (!found) return prev
-      result = deepCopy(found.invoice)
       const next = prev.map((s) =>
         s.id === id ? { ...s, usageCount: s.usageCount + 1 } : s
       )
       persist(next)
       return next
     })
-    return result
-  }, [])
+    return deepCopy(found.invoice)
+  }, [savedInvoices])
 
   return { savedInvoices, saveInvoice, renameInvoice, removeInvoice, duplicateInvoice }
 }

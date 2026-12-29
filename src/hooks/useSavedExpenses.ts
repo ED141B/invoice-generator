@@ -52,26 +52,24 @@ export function useSavedExpenses() {
   }, [])
 
   const duplicateExpense = useCallback((id: string): ExpenseReport | null => {
-    let result: ExpenseReport | null = null
+    const found = savedExpenses.find((s) => s.id === id)
+    if (!found) return null
     setSavedExpenses((prev) => {
-      const found = prev.find((s) => s.id === id)
-      if (!found) return prev
-      result = deepCopy(found.expense)
       const next = prev.map((s) =>
         s.id === id ? { ...s, usageCount: s.usageCount + 1 } : s
       )
       persist(next)
       return next
     })
-    return result
-  }, [])
+    return deepCopy(found.expense)
+  }, [savedExpenses])
 
-  const cloneSavedExpense = useCallback((id: string) => {
+  const cloneSavedExpense = useCallback((id: string, reservedNumber: string) => {
     setSavedExpenses((prev) => {
       const idx = prev.findIndex((s) => s.id === id)
       if (idx === -1) return prev
       const found = prev[idx]
-      const existingNumbers = prev.map((s) => s.expense.number)
+      const existingNumbers = [reservedNumber, ...prev.map((s) => s.expense.number)]
       const newNumber = generateNextExpenseNumber(existingNumbers)
       const cloned = createSavedExpense(found.title, { ...deepCopy(found.expense), number: newNumber })
       const next = [...prev.slice(0, idx + 1), cloned, ...prev.slice(idx + 1)]

@@ -65,26 +65,24 @@ export function useSavedAssociationReceipts() {
   }, [])
 
   const duplicateAssociationReceipt = useCallback((id: string): AssociationReceipt | null => {
-    let result: AssociationReceipt | null = null
+    const found = savedAssociationReceipts.find((s) => s.id === id)
+    if (!found) return null
     setSavedAssociationReceipts((prev) => {
-      const found = prev.find((s) => s.id === id)
-      if (!found) return prev
-      result = deepCopy(found.receipt)
       const next = prev.map((s) =>
         s.id === id ? { ...s, usageCount: s.usageCount + 1 } : s
       )
       persist(next)
       return next
     })
-    return result
-  }, [])
+    return deepCopy(found.receipt)
+  }, [savedAssociationReceipts])
 
-  const cloneSavedAssociationReceipt = useCallback((id: string) => {
+  const cloneSavedAssociationReceipt = useCallback((id: string, reservedNumber: string) => {
     setSavedAssociationReceipts((prev) => {
       const idx = prev.findIndex((s) => s.id === id)
       if (idx === -1) return prev
       const found = prev[idx]
-      const existingNumbers = prev.map((s) => s.receipt.number)
+      const existingNumbers = [reservedNumber, ...prev.map((s) => s.receipt.number)]
       const newNumber = generateNextArNumber(existingNumbers)
       const cloned = createSavedAssociationReceipt(found.title, { ...deepCopy(found.receipt), number: newNumber })
       const next = [...prev.slice(0, idx + 1), cloned, ...prev.slice(idx + 1)]

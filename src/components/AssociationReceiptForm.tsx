@@ -16,9 +16,9 @@ import {
   SWISS_TAX_RATES_AR,
   AR_BUDGET_POSTS,
   AR_PAYMENT_METHODS,
+  computeArItemHT,
   computeArItemTTC,
   computeArTotals,
-  computeArArchiveDate,
   createEmptyArItem,
   type AssociationReceipt,
   type AssociationReceiptItem,
@@ -55,6 +55,21 @@ export function AssociationReceiptForm({ receipt, onChange }: Props) {
     })
   }
 
+  function updateItem(id: string, changes: Partial<AssociationReceiptItem>) {
+    onChange({
+      ...receipt,
+      items: receipt.items.map((item) => (item.id === id ? { ...item, ...changes } : item)),
+    })
+  }
+
+  // Le montant saisi par l'utilisateur (HT ou TTC) reste fixe quand le taux change
+  function setTaxRate(item: AssociationReceiptItem, taxRate: SwissTaxRateAr) {
+    const amountHT = item.amountEntry === "TTC"
+      ? computeArItemHT(computeArItemTTC(item.amountHT, item.taxRate), taxRate)
+      : item.amountHT
+    updateItem(item.id, { taxRate, amountHT })
+  }
+
   function addItem() {
     onChange({ ...receipt, items: [...receipt.items, createEmptyArItem()] })
   }
@@ -87,14 +102,7 @@ export function AssociationReceiptForm({ receipt, onChange }: Props) {
                 id="ar-date"
                 type="date"
                 value={receipt.date}
-                onChange={(e) => {
-                  const newDate = e.target.value
-                  onChange({
-                    ...receipt,
-                    date: newDate,
-                    archiveDate: receipt.archiveDate || computeArArchiveDate(newDate),
-                  })
-                }}
+                onChange={(e) => set("date", e.target.value)}
               />
             </div>
           </div>
@@ -301,8 +309,8 @@ export function AssociationReceiptForm({ receipt, onChange }: Props) {
                     type="number"
                     min={0}
                     step={0.01}
-                    value={item.amountHT}
-                    onChange={(e) => setItem(item.id, "amountHT", parseFloat(e.target.value) || 0)}
+                    value={Math.round(item.amountHT * 100) / 100}
+                    onChange={(e) => updateItem(item.id, { amountHT: parseFloat(e.target.value) || 0, amountEntry: "HT" })}
                     onFocus={(e) => e.target.select()}
                   />
                 </div>
@@ -310,7 +318,7 @@ export function AssociationReceiptForm({ receipt, onChange }: Props) {
                   <Label className="text-xs">TVA suisse</Label>
                   <Select
                     value={String(item.taxRate)}
-                    onValueChange={(v) => setItem(item.id, "taxRate", parseFloat(v) as SwissTaxRateAr)}
+                    onValueChange={(v) => setTaxRate(item, parseFloat(v) as SwissTaxRateAr)}
                   >
                     <SelectTrigger>
                       <SelectValue />
@@ -325,11 +333,17 @@ export function AssociationReceiptForm({ receipt, onChange }: Props) {
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs">TTC (CHF)</Label>
+                  <Label className="text-xs">ou montant TTC (CHF)</Label>
                   <Input
-                    value={fmtCHF.format(computeArItemTTC(item.amountHT, item.taxRate))}
-                    readOnly
-                    className="bg-muted text-muted-foreground cursor-default"
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    value={computeArItemTTC(item.amountHT, item.taxRate)}
+                    onChange={(e) => updateItem(item.id, {
+                      amountHT: computeArItemHT(parseFloat(e.target.value) || 0, item.taxRate),
+                      amountEntry: "TTC",
+                    })}
+                    onFocus={(e) => e.target.select()}
                   />
                 </div>
               </div>

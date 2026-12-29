@@ -24,7 +24,7 @@ export function SavedInvoiceCard({ saved, onDuplicate, onLoad, onDelete, onRenam
   const [prevTitle, setPrevTitle] = useState(saved.title)
   const [removing, setRemoving] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-  const { total } = computeTotals(saved.invoice.items, saved.invoice.taxRate)
+  const { total } = computeTotals(saved.invoice)
 
   if (prevTitle !== saved.title) {
     setPrevTitle(saved.title)

@@ -1,5 +1,5 @@
 import { Separator } from "@/components/ui/separator"
-import { computeArTotals, computeArItemTTC, computeArArchiveDate, type AssociationReceipt } from "@/types/associationReceipt"
+import { computeArTotals, computeArItemTTC, computeArItemTVA, computeArArchiveDate, type AssociationReceipt } from "@/types/associationReceipt"
 import { formatDate } from "@/lib/utils"
 
 interface Props {
@@ -10,7 +10,7 @@ const fmt = new Intl.NumberFormat("fr-CH", { style: "currency", currency: "CHF" 
 
 export function AssociationReceiptPreview({ receipt }: Props) {
   const { totalHT, totalTVA, totalTTC } = computeArTotals(receipt.items)
-  const archiveDate = receipt.archiveDate || computeArArchiveDate(receipt.date)
+  const archiveDate = computeArArchiveDate(receipt.date)
 
   return (
     <div className="bg-white text-gray-900 rounded-xl border shadow-sm p-8 space-y-8 print:shadow-none print:rounded-none print:border-none">
@@ -93,7 +93,7 @@ export function AssociationReceiptPreview({ receipt }: Props) {
           <tbody>
             {receipt.items.map((item) => {
               const ttc = computeArItemTTC(item.amountHT, item.taxRate)
-              const tva = Math.round((ttc - item.amountHT) * 100) / 100
+              const tva = computeArItemTVA(item.amountHT, item.taxRate)
               return (
                 <tr key={item.id} className="border-b border-gray-100 last:border-0">
                   <td className="py-2 pr-2 text-gray-600 whitespace-nowrap">{formatDate(item.date)}</td>
@@ -106,11 +106,7 @@ export function AssociationReceiptPreview({ receipt }: Props) {
                   <td className="py-2 pr-2 text-xs text-gray-600 whitespace-nowrap">{item.paymentMethod}</td>
                   <td className="py-2 pr-2 text-right text-gray-600 whitespace-nowrap">{fmt.format(item.amountHT)}</td>
                   <td className="py-2 pr-2 text-right text-gray-500 whitespace-nowrap text-xs">
-                    {receipt.vatExempt ? (
-                      <span className="text-gray-400">—</span>
-                    ) : (
-                      <>{item.taxRate}%<br />{fmt.format(tva)}</>
-                    )}
+                    {item.taxRate}%<br />{fmt.format(tva)}
                   </td>
                   <td className="py-2 text-right font-medium whitespace-nowrap">{fmt.format(ttc)}</td>
                 </tr>
@@ -127,21 +123,14 @@ export function AssociationReceiptPreview({ receipt }: Props) {
             <span>Total HT</span>
             <span>{fmt.format(totalHT)}</span>
           </div>
-          {receipt.vatExempt ? (
-            <div className="flex justify-between text-gray-500 text-xs italic">
-              <span>TVA</span>
-              <span>Exonéré (art. 10 LTVA)</span>
-            </div>
-          ) : (
-            <div className="flex justify-between text-gray-600">
-              <span>Total TVA</span>
-              <span>{fmt.format(totalTVA)}</span>
-            </div>
-          )}
+          <div className="flex justify-between text-gray-600">
+            <span>Total TVA{receipt.vatExempt && " (non récupérable)"}</span>
+            <span>{fmt.format(totalTVA)}</span>
+          </div>
           <Separator />
           <div className="flex justify-between font-bold text-base">
-            <span>Total {receipt.vatExempt ? "HT" : "TTC"} (CHF)</span>
-            <span>{fmt.format(receipt.vatExempt ? totalHT : totalTTC)}</span>
+            <span>Total TTC (CHF)</span>
+            <span>{fmt.format(totalTTC)}</span>
           </div>
         </div>
       </div>
@@ -194,12 +183,12 @@ export function AssociationReceiptPreview({ receipt }: Props) {
         </p>
         <p>
           {receipt.vatExempt
-            ? "L'association est exonérée de la TVA conformément à l'art. 10 LTVA. Aucun montant de TVA n'est récupérable."
+            ? "L'association est exonérée de la TVA conformément à l'art. 10 LTVA. La TVA payée aux fournisseurs n'est pas récupérable et reste comprise dans le total."
             : "Les taux de TVA appliqués sont conformes à la LTVA en vigueur : taux normal 8,1 % · hébergement 3,8 % · taux réduit 2,6 %."}
         </p>
         <p>
           Les justificatifs originaux doivent être conservés pendant{" "}
-          <span className="font-medium text-gray-600">10 ans</span> (art. 958f CO).
+          <span className="font-medium text-gray-600">10 ans</span> à partir de la fin de l'exercice comptable (art. 958f CO, exercice clos au 31 décembre).
           Date limite d'archivage : <span className="font-medium text-gray-600">{formatDate(archiveDate)}</span>.
         </p>
         <p>

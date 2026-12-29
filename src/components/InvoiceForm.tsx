@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
+import { cn } from "@/lib/utils"
 import {
   Select,
   SelectContent,
@@ -12,7 +13,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { createEmptyItem, PAYMENT_METHODS, type Invoice, type InvoiceItem, type PaymentMethod } from "@/types/invoice"
+import {
+  CLIENT_TYPES,
+  createEmptyItem,
+  OPERATION_TYPES,
+  PAYMENT_METHODS,
+  VAT_REGIMES,
+  type ClientType,
+  type Invoice,
+  type InvoiceItem,
+  type OperationType,
+  type PaymentMethod,
+  type VatRegime,
+} from "@/types/invoice"
 
 interface Props {
   invoice: Invoice
@@ -28,7 +41,7 @@ export function InvoiceForm({ invoice, onChange }: Props) {
     onChange({ ...invoice, sender: { ...invoice.sender, [key]: value } })
   }
 
-  function setClient(key: keyof Invoice["client"], value: string) {
+  function setClient(key: Exclude<keyof Invoice["client"], "type">, value: string) {
     onChange({ ...invoice, client: { ...invoice.client, [key]: value } })
   }
 
@@ -42,12 +55,17 @@ export function InvoiceForm({ invoice, onChange }: Props) {
   }
 
   function addItem() {
-    onChange({ ...invoice, items: [...invoice.items, createEmptyItem()] })
+    onChange({ ...invoice, items: [...invoice.items, createEmptyItem(invoice.items.at(-1)?.taxRate)] })
   }
 
   function removeItem(id: string) {
     onChange({ ...invoice, items: invoice.items.filter((item) => item.id !== id) })
   }
+
+  const hasVat = invoice.vatRegime === "normal"
+  const itemColumns = hasVat
+    ? "grid-cols-[1fr_60px_90px_60px_32px] sm:grid-cols-[1fr_70px_110px_70px_32px]"
+    : "grid-cols-[1fr_80px_110px_32px]"
 
   return (
     <div className="space-y-6">
@@ -83,6 +101,37 @@ export function InvoiceForm({ invoice, onChange }: Props) {
               onChange={(e) => set("dueDate", e.target.value)}
             />
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="supplyDate">Date de prestation / livraison</Label>
+            <Input
+              id="supplyDate"
+              type="date"
+              value={invoice.supplyDate}
+              onChange={(e) => set("supplyDate", e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="orderNumber">N° de commande (si fourni)</Label>
+            <Input
+              id="orderNumber"
+              value={invoice.orderNumber}
+              onChange={(e) => set("orderNumber", e.target.value)}
+              placeholder="BC-1234"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="operationType">Type d'opération</Label>
+            <Select value={invoice.operationType} onValueChange={(v) => set("operationType", v as OperationType)}>
+              <SelectTrigger id="operationType">
+                <SelectValue placeholder="Sélectionner…" />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(OPERATION_TYPES).map(([key, label]) => (
+                  <SelectItem key={key} value={key}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </CardContent>
       </Card>
 
@@ -102,6 +151,14 @@ export function InvoiceForm({ invoice, onChange }: Props) {
               <Input value={invoice.sender.address} onChange={(e) => setSender("address", e.target.value)} placeholder="1 rue de la Paix, 75001 Paris" />
             </div>
             <div className="space-y-1.5">
+              <Label>Forme juridique</Label>
+              <Input value={invoice.sender.legalForm} onChange={(e) => setSender("legalForm", e.target.value)} placeholder="EI, SARL, SASU…" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Capital social (sociétés)</Label>
+              <Input value={invoice.sender.capital} onChange={(e) => setSender("capital", e.target.value)} placeholder="10 000 €" />
+            </div>
+            <div className="space-y-1.5">
               <Label>SIRET</Label>
               <Input value={invoice.sender.siret} onChange={(e) => setSender("siret", e.target.value)} placeholder="123 456 789 00012" />
             </div>
@@ -117,6 +174,16 @@ export function InvoiceForm({ invoice, onChange }: Props) {
               <Label>Téléphone</Label>
               <Input value={invoice.sender.phone} onChange={(e) => setSender("phone", e.target.value)} placeholder="+33 6 00 00 00 00" />
             </div>
+            <div className="space-y-1.5">
+              <Label>Assurance professionnelle (artisans)</Label>
+              <Textarea
+                value={invoice.sender.insurance}
+                onChange={(e) => setSender("insurance", e.target.value)}
+                placeholder="Assureur, adresse, n° de contrat, zone couverte"
+                rows={2}
+                className="resize-none"
+              />
+            </div>
           </CardContent>
         </Card>
 
@@ -126,6 +193,19 @@ export function InvoiceForm({ invoice, onChange }: Props) {
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="space-y-1.5">
+              <Label htmlFor="clientType">Type de client</Label>
+              <Select value={invoice.client.type} onValueChange={(v) => onChange({ ...invoice, client: { ...invoice.client, type: v as ClientType } })}>
+                <SelectTrigger id="clientType">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(CLIENT_TYPES).map(([key, label]) => (
+                    <SelectItem key={key} value={key}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
               <Label>Nom / Raison sociale</Label>
               <Input value={invoice.client.name} onChange={(e) => setClient("name", e.target.value)} placeholder="Nom du client ou société" />
             </div>
@@ -133,6 +213,22 @@ export function InvoiceForm({ invoice, onChange }: Props) {
               <Label>Adresse</Label>
               <Input value={invoice.client.address} onChange={(e) => setClient("address", e.target.value)} placeholder="10 avenue Victor Hugo, 69000 Lyon" />
             </div>
+            <div className="space-y-1.5">
+              <Label>Adresse de livraison (si différente)</Label>
+              <Input value={invoice.client.deliveryAddress} onChange={(e) => setClient("deliveryAddress", e.target.value)} placeholder="5 quai du Port, 13002 Marseille" />
+            </div>
+            {invoice.client.type === "professional" && (
+              <>
+                <div className="space-y-1.5">
+                  <Label>SIREN</Label>
+                  <Input value={invoice.client.siren} onChange={(e) => setClient("siren", e.target.value)} placeholder="123 456 789" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>N° TVA intracommunautaire</Label>
+                  <Input value={invoice.client.vatNumber} onChange={(e) => setClient("vatNumber", e.target.value)} placeholder="FR 98 765432109" />
+                </div>
+              </>
+            )}
             <div className="space-y-1.5">
               <Label>Email</Label>
               <Input type="email" value={invoice.client.email} onChange={(e) => setClient("email", e.target.value)} placeholder="client@example.fr" />
@@ -147,15 +243,16 @@ export function InvoiceForm({ invoice, onChange }: Props) {
           <CardTitle className="text-base">Prestations</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="hidden sm:grid grid-cols-[1fr_80px_110px_32px] gap-2 text-xs text-muted-foreground px-1">
+          <div className={cn("hidden sm:grid gap-2 text-xs text-muted-foreground px-1", itemColumns)}>
             <span>Description</span>
             <span>Qté</span>
-            <span>Prix unitaire (€)</span>
+            <span>Prix unitaire HT (€)</span>
+            {hasVat && <span>TVA (%)</span>}
             <span />
           </div>
 
           {invoice.items.map((item) => (
-            <div key={item.id} className="grid grid-cols-[1fr_80px_110px_32px] gap-2 items-center">
+            <div key={item.id} className={cn("grid gap-2 items-center", itemColumns)}>
               <Input
                 value={item.description}
                 onChange={(e) => setItem(item.id, "description", e.target.value)}
@@ -176,6 +273,18 @@ export function InvoiceForm({ invoice, onChange }: Props) {
                 onChange={(e) => setItem(item.id, "unitPrice", parseFloat(e.target.value) || 0)}
                 onFocus={(e) => e.target.select()}
               />
+              {hasVat && (
+                <Input
+                  type="number"
+                  aria-label="TVA (%)"
+                  min={0}
+                  max={100}
+                  step={0.1}
+                  value={item.taxRate}
+                  onChange={(e) => setItem(item.id, "taxRate", parseFloat(e.target.value) || 0)}
+                  onFocus={(e) => e.target.select()}
+                />
+              )}
               <Button
                 size="icon"
                 variant="ghost"
@@ -195,18 +304,47 @@ export function InvoiceForm({ invoice, onChange }: Props) {
 
           <Separator />
 
-          <div className="flex items-center gap-3 justify-end">
-            <Label htmlFor="taxRate" className="text-sm text-muted-foreground">TVA (%)</Label>
-            <Input
-              id="taxRate"
-              type="number"
-              min={0}
-              max={100}
-              value={invoice.taxRate}
-              onChange={(e) => set("taxRate", parseFloat(e.target.value) || 0)}
-              onFocus={(e) => e.target.select()}
-              className="w-20 text-right"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="vatRegime">Régime de TVA</Label>
+              <Select value={invoice.vatRegime} onValueChange={(v) => set("vatRegime", v as VatRegime)}>
+                <SelectTrigger id="vatRegime">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(VAT_REGIMES).map(([key, label]) => (
+                    <SelectItem key={key} value={key}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="discountRate">Remise sur le total HT (%)</Label>
+              <Input
+                id="discountRate"
+                type="number"
+                min={0}
+                max={100}
+                step={0.1}
+                value={invoice.discountRate}
+                onChange={(e) => set("discountRate", Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)))}
+                onFocus={(e) => e.target.select()}
+              />
+            </div>
+            {hasVat && (
+              <div className="space-y-1.5">
+                <Label htmlFor="vatOnDebits">Paiement de la TVA</Label>
+                <Select value={invoice.vatOnDebits ? "debits" : "default"} onValueChange={(v) => set("vatOnDebits", v === "debits")}>
+                  <SelectTrigger id="vatOnDebits">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="default">Règle habituelle</SelectItem>
+                    <SelectItem value="debits">Option sur les débits</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
