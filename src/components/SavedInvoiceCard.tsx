@@ -3,11 +3,10 @@ import { Copy, FolderOpen, Trash2, TrendingUp } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { computeTotals } from "@/types/invoice"
+import { computeTotals, formatInvoiceAmount } from "@/types/invoice"
 import { formatDate } from "@/lib/utils"
 import type { SavedInvoice } from "@/types/savedInvoice"
 
-const fmt = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" })
 const DELETE_ANIMATION_MS = 300
 
 interface Props {
@@ -85,7 +84,7 @@ export function SavedInvoiceCard({ saved, onDuplicate, onLoad, onDelete, onRenam
             {saved.invoice.client.name || "—"}
           </p>
           <p>{formatDate(saved.invoice.date)}</p>
-          <p className="text-base font-semibold text-foreground pt-0.5">{fmt.format(total)}</p>
+          <p className="text-base font-semibold text-foreground pt-0.5">{formatInvoiceAmount(total, saved.invoice.country)}</p>
         </div>
 
         {saved.usageCount > 0 && (

@@ -16,7 +16,7 @@ import { AssociationReceiptEditor } from "@/components/AssociationReceiptEditor"
 import { SaveInvoiceDialog } from "@/components/SaveInvoiceDialog"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { SavedInvoicesPanel } from "@/components/SavedInvoicesPanel"
-import { createEmptyInvoice, generateNextInvoiceNumber, type Invoice } from "@/types/invoice"
+import { createEmptyInvoice, generateNextInvoiceNumber, type Invoice, type InvoiceCountry } from "@/types/invoice"
 import { createEmptyReceipt, generateNextReceiptNumber, type Receipt } from "@/types/receipt"
 import { createEmptyExpenseReport, generateNextExpenseNumber, type ExpenseReport } from "@/types/expense"
 import { createEmptyAssociationReceipt, generateNextArNumber, type AssociationReceipt } from "@/types/associationReceipt"
@@ -49,7 +49,10 @@ export default function App() {
   const { savedExpenses, saveExpense, renameExpense, removeExpense, duplicateExpense, cloneSavedExpense } = useSavedExpenses()
   const { savedAssociationReceipts, saveAssociationReceipt, renameAssociationReceipt, removeAssociationReceipt, duplicateAssociationReceipt, cloneSavedAssociationReceipt } = useSavedAssociationReceipts()
 
-  const [invoice, setInvoice] = useState<Invoice>(newInvoice)
+  // Un brouillon par pays : ouvrir une facture suisse n'efface pas la facture française en cours
+  const [invoiceDrafts, setInvoiceDrafts] = useState<Record<InvoiceCountry, Invoice>>(() => ({ FR: newInvoice("FR"), CH: newInvoice("CH") }))
+  const [invoiceCountry, setInvoiceCountry] = useState<InvoiceCountry>("FR")
+  const invoice = invoiceDrafts[invoiceCountry]
   const [receipt, setReceipt] = useState<Receipt>(() => newReceipt())
   const [expense, setExpense] = useState<ExpenseReport>(newExpense)
   const [associationReceipt, setAssociationReceipt] = useState<AssociationReceipt>(newAssociationReceipt)
@@ -61,8 +64,13 @@ export default function App() {
 
   // ── Nouveaux documents : toujours le prochain numéro libre ──────────────────
 
-  function newInvoice(): Invoice {
-    return { ...createEmptyInvoice(), number: generateNextInvoiceNumber(savedInvoices.map((s) => s.invoice.number)) }
+  function setInvoice(next: Invoice) {
+    setInvoiceDrafts((drafts) => ({ ...drafts, [next.country]: next }))
+    setInvoiceCountry(next.country)
+  }
+
+  function newInvoice(country: InvoiceCountry): Invoice {
+    return { ...createEmptyInvoice(country), number: generateNextInvoiceNumber(savedInvoices.map((s) => s.invoice.number)) }
   }
 
   function newReceipt(sender?: Receipt["sender"]): Receipt {
@@ -80,16 +88,21 @@ export default function App() {
   // Un document déjà sauvegardé à l'identique est terminé : on repart sur un nouveau
   // numéro en gardant l'émetteur. Un brouillon non sauvegardé est conservé.
 
-  function handleInvoiceStart() {
-    if (savedInvoices.some((s) => isSameDocument(s.invoice, invoice))) {
+  function handleInvoiceStart(country: InvoiceCountry) {
+    const draft = invoiceDrafts[country]
+    if (savedInvoices.some((s) => isSameDocument(s.invoice, draft))) {
       setInvoice({
-        ...newInvoice(),
-        sender: invoice.sender,
-        vatRegime: invoice.vatRegime,
-        vatOnDebits: invoice.vatOnDebits,
-        operationType: invoice.operationType,
-        iban: invoice.iban,
+        ...newInvoice(country),
+        sender: draft.sender,
+        vatRegime: draft.vatRegime,
+        vatOnDebits: draft.vatOnDebits,
+        operationType: draft.operationType,
+        iban: draft.iban,
       })
+    } else if (country !== invoiceCountry) {
+      // Le numéro a pu être pris entre-temps par une facture de l'autre pays
+      const number = replacementNumber(draft, savedInvoices.map((s) => s.invoice), generateNextInvoiceNumber) ?? draft.number
+      setInvoice({ ...draft, number })
     }
     setPage("transitioning")
   }
@@ -98,7 +111,7 @@ export default function App() {
     const isDraft = Boolean(receipt.client.name || receipt.client.address || receipt.description || receipt.amountHT)
     const isSaved = savedReceipts.some((s) => isSameDocument(s.receipt, receipt))
     if (!isDraft || isSaved) {
-      const { name, address, email, phone, siret, vatNumber } = invoice.sender
+      const { name, address, email, phone, siret, vatNumber } = invoiceDrafts.FR.sender
       setReceipt(newReceipt(name ? { name, address, email, phone, siret, vatNumber } : receipt.sender))
     }
     setPage("transitioning-receipt")
@@ -182,7 +195,7 @@ export default function App() {
     const inv = duplicateInvoice(id)
     if (!inv) return
     const existingNumbers = savedInvoices.map((s) => s.invoice.number)
-    setInvoice({ ...inv, number: generateNextInvoiceNumber(existingNumbers) })
+    setInvoice({ ...inv, number: generateNextInvoiceNumber(existingNumbers), qrReference: "" })
     setShowReusePanel(false)
     if (page !== "editor") setPage("transitioning")
   }
@@ -196,7 +209,7 @@ export default function App() {
   }
 
   function handleInvoiceReset() {
-    setInvoice(newInvoice())
+    setInvoice(newInvoice(invoiceCountry))
     setShowReusePanel(false)
     setShowResetConfirm(false)
   }
@@ -269,7 +282,8 @@ export default function App() {
   if (page === "landing") {
     return (
       <LandingPage
-        onStart={handleInvoiceStart}
+        onStart={() => handleInvoiceStart("FR")}
+        onStartSwiss={() => handleInvoiceStart("CH")}
         onStartReceipt={handleReceiptStart}
         onStartExpense={handleExpenseStart}
         onStartAssociationReceipt={handleAssociationReceiptStart}

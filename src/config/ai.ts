@@ -1,7 +1,7 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google"
 import { tool } from "ai"
 import { z } from "zod"
-import { PAYMENT_METHODS } from "@/types/invoice"
+import { PAYMENT_METHODS, type InvoiceCountry } from "@/types/invoice"
 
 export function createModel(modelId: string, apiKey: string) {
   const provider = createGoogleGenerativeAI({ apiKey })
@@ -10,7 +10,7 @@ export function createModel(modelId: string, apiKey: string) {
 
 export const DEFAULT_MODEL = "gemini-3-flash-preview"
 
-export const SYSTEM_PROMPT = `Tu es un assistant de facturation en français.
+const SYSTEM_PROMPT = `Tu es un assistant de facturation en français.
 Tu reçois une transcription vocale dictée par l'utilisateur et tu dois en extraire
 les informations de facturation, puis appeler les outils disponibles de manière
 autonome pour mettre à jour la facture.
@@ -36,12 +36,27 @@ Règles sur les dates (IMPORTANT) :
 - Ces deux outils sont DISTINCTS : ne jamais confondre date d'émission et date d'échéance
 - Ne jamais mettre une date dans les notes`
 
+const SWISS_RULES = `
+
+Règles pour cette facture SUISSE (prioritaires sur les précédentes) :
+- Les montants sont en francs suisses (CHF)
+- La TVA par défaut est 8.1% ; les seuls taux possibles sont 8.1, 3.8, 2.6 et 0
+- Pour l'adresse du client, remplis street, buildingNumber, zip et city, jamais address`
+
+export function getSystemPrompt(country: InvoiceCountry) {
+  return country === "CH" ? SYSTEM_PROMPT + SWISS_RULES : SYSTEM_PROMPT
+}
+
 export const invoiceTools = {
   update_client: tool({
     description: "Met à jour les informations du client sur la facture",
     inputSchema: z.object({
       name: z.string().describe("Nom ou raison sociale du client"),
-      address: z.string().optional().describe("Adresse complète du client"),
+      address: z.string().optional().describe("Adresse complète du client (facture française)"),
+      street: z.string().optional().describe("Rue sans le numéro (facture suisse)"),
+      buildingNumber: z.string().optional().describe("Numéro de rue (facture suisse)"),
+      zip: z.string().optional().describe("NPA (facture suisse)"),
+      city: z.string().optional().describe("Localité (facture suisse)"),
       email: z.string().optional().describe("Email du client"),
     }),
   }),
@@ -51,7 +66,7 @@ export const invoiceTools = {
     inputSchema: z.object({
       description: z.string().describe("Description de la prestation"),
       quantity: z.number().default(1).describe("Quantité (défaut : 1)"),
-      unitPrice: z.number().describe("Prix unitaire HT en euros"),
+      unitPrice: z.number().describe("Prix unitaire HT dans la devise de la facture"),
     }),
   }),
 
@@ -100,7 +115,7 @@ export const invoiceTools = {
     inputSchema: z.object({
       description: z.string().optional().describe("Nouvelle description si l'utilisateur la précise"),
       quantity: z.number().optional().describe("Nouvelle quantité"),
-      unitPrice: z.number().optional().describe("Nouveau prix unitaire HT en euros"),
+      unitPrice: z.number().optional().describe("Nouveau prix unitaire HT dans la devise de la facture"),
     }),
   }),
 }

@@ -5,7 +5,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
+import { PostalAddressFields } from "@/components/PostalAddressFields"
+import { needsQrReference } from "@/lib/qrBill"
 import { cn } from "@/lib/utils"
+import { SWISS_TAX_RATES } from "@/types/expense"
 import {
   Select,
   SelectContent,
@@ -16,8 +19,10 @@ import {
 import {
   CLIENT_TYPES,
   createEmptyItem,
+  INVOICE_COUNTRIES,
   OPERATION_TYPES,
   PAYMENT_METHODS,
+  SWISS_VAT_REGIMES,
   VAT_REGIMES,
   type ClientType,
   type Invoice,
@@ -37,11 +42,11 @@ export function InvoiceForm({ invoice, onChange }: Props) {
     onChange({ ...invoice, [key]: value })
   }
 
-  function setSender(key: keyof Invoice["sender"], value: string) {
+  function setSender(key: Exclude<keyof Invoice["sender"], "postalAddress">, value: string) {
     onChange({ ...invoice, sender: { ...invoice.sender, [key]: value } })
   }
 
-  function setClient(key: Exclude<keyof Invoice["client"], "type">, value: string) {
+  function setClient(key: Exclude<keyof Invoice["client"], "type" | "postalAddress">, value: string) {
     onChange({ ...invoice, client: { ...invoice.client, [key]: value } })
   }
 
@@ -62,9 +67,10 @@ export function InvoiceForm({ invoice, onChange }: Props) {
     onChange({ ...invoice, items: invoice.items.filter((item) => item.id !== id) })
   }
 
+  const isSwiss = invoice.country === "CH"
   const hasVat = invoice.vatRegime === "normal"
   const itemColumns = hasVat
-    ? "grid-cols-[1fr_60px_90px_60px_32px] sm:grid-cols-[1fr_70px_110px_70px_32px]"
+    ? "grid-cols-[1fr_60px_90px_64px_32px] sm:grid-cols-[1fr_64px_118px_72px_32px]"
     : "grid-cols-[1fr_80px_110px_32px]"
 
   return (
@@ -119,19 +125,21 @@ export function InvoiceForm({ invoice, onChange }: Props) {
               placeholder="BC-1234"
             />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="operationType">Type d'opération</Label>
-            <Select value={invoice.operationType} onValueChange={(v) => set("operationType", v as OperationType)}>
-              <SelectTrigger id="operationType">
-                <SelectValue placeholder="Sélectionner…" />
-              </SelectTrigger>
-              <SelectContent>
-                {Object.entries(OPERATION_TYPES).map(([key, label]) => (
-                  <SelectItem key={key} value={key}>{label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {!isSwiss && (
+            <div className="space-y-1.5">
+              <Label htmlFor="operationType">Type d'opération</Label>
+              <Select value={invoice.operationType} onValueChange={(v) => set("operationType", v as OperationType)}>
+                <SelectTrigger id="operationType">
+                  <SelectValue placeholder="Sélectionner…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(OPERATION_TYPES).map(([key, label]) => (
+                    <SelectItem key={key} value={key}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -146,44 +154,60 @@ export function InvoiceForm({ invoice, onChange }: Props) {
               <Label>Nom / Raison sociale</Label>
               <Input value={invoice.sender.name} onChange={(e) => setSender("name", e.target.value)} placeholder="Votre nom ou société" />
             </div>
+            {isSwiss ? (
+              <PostalAddressFields
+                idPrefix="sender"
+                address={invoice.sender.postalAddress}
+                onChange={(postalAddress) => onChange({ ...invoice, sender: { ...invoice.sender, postalAddress } })}
+              />
+            ) : (
+              <div className="space-y-1.5">
+                <Label>Adresse</Label>
+                <Input value={invoice.sender.address} onChange={(e) => setSender("address", e.target.value)} placeholder="1 rue de la Paix, 75001 Paris" />
+              </div>
+            )}
+            {!isSwiss && (
+              <div className="space-y-1.5">
+                <Label>Forme juridique</Label>
+                <Input value={invoice.sender.legalForm} onChange={(e) => setSender("legalForm", e.target.value)} placeholder="EI, SARL, SASU…" />
+              </div>
+            )}
+            {!isSwiss && (
+              <div className="space-y-1.5">
+                <Label>Capital social (sociétés)</Label>
+                <Input value={invoice.sender.capital} onChange={(e) => setSender("capital", e.target.value)} placeholder="10 000 €" />
+              </div>
+            )}
+            {!isSwiss && (
+              <div className="space-y-1.5">
+                <Label>SIRET</Label>
+                <Input value={invoice.sender.siret} onChange={(e) => setSender("siret", e.target.value)} placeholder="123 456 789 00012" />
+              </div>
+            )}
             <div className="space-y-1.5">
-              <Label>Adresse</Label>
-              <Input value={invoice.sender.address} onChange={(e) => setSender("address", e.target.value)} placeholder="1 rue de la Paix, 75001 Paris" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Forme juridique</Label>
-              <Input value={invoice.sender.legalForm} onChange={(e) => setSender("legalForm", e.target.value)} placeholder="EI, SARL, SASU…" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Capital social (sociétés)</Label>
-              <Input value={invoice.sender.capital} onChange={(e) => setSender("capital", e.target.value)} placeholder="10 000 €" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>SIRET</Label>
-              <Input value={invoice.sender.siret} onChange={(e) => setSender("siret", e.target.value)} placeholder="123 456 789 00012" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>N° TVA intracommunautaire</Label>
-              <Input value={invoice.sender.vatNumber} onChange={(e) => setSender("vatNumber", e.target.value)} placeholder="FR 12 345678901" />
+              <Label>{isSwiss ? "N° IDE / TVA" : "N° TVA intracommunautaire"}</Label>
+              <Input value={invoice.sender.vatNumber} onChange={(e) => setSender("vatNumber", e.target.value)} placeholder={isSwiss ? "CHE-123.456.789 TVA" : "FR 12 345678901"} />
             </div>
             <div className="space-y-1.5">
               <Label>Email</Label>
-              <Input type="email" value={invoice.sender.email} onChange={(e) => setSender("email", e.target.value)} placeholder="contact@societe.fr" />
+              <Input type="email" value={invoice.sender.email} onChange={(e) => setSender("email", e.target.value)} placeholder={isSwiss ? "contact@societe.ch" : "contact@societe.fr"} />
             </div>
             <div className="space-y-1.5">
               <Label>Téléphone</Label>
-              <Input value={invoice.sender.phone} onChange={(e) => setSender("phone", e.target.value)} placeholder="+33 6 00 00 00 00" />
+              <Input value={invoice.sender.phone} onChange={(e) => setSender("phone", e.target.value)} placeholder={isSwiss ? "+41 79 000 00 00" : "+33 6 00 00 00 00"} />
             </div>
-            <div className="space-y-1.5">
-              <Label>Assurance professionnelle (artisans)</Label>
-              <Textarea
-                value={invoice.sender.insurance}
-                onChange={(e) => setSender("insurance", e.target.value)}
-                placeholder="Assureur, adresse, n° de contrat, zone couverte"
-                rows={2}
-                className="resize-none"
-              />
-            </div>
+            {!isSwiss && (
+              <div className="space-y-1.5">
+                <Label>Assurance professionnelle (artisans)</Label>
+                <Textarea
+                  value={invoice.sender.insurance}
+                  onChange={(e) => setSender("insurance", e.target.value)}
+                  placeholder="Assureur, adresse, n° de contrat, zone couverte"
+                  rows={2}
+                  className="resize-none"
+                />
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -192,32 +216,44 @@ export function InvoiceForm({ invoice, onChange }: Props) {
             <CardTitle className="text-base">Client</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="clientType">Type de client</Label>
-              <Select value={invoice.client.type} onValueChange={(v) => onChange({ ...invoice, client: { ...invoice.client, type: v as ClientType } })}>
-                <SelectTrigger id="clientType">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(CLIENT_TYPES).map(([key, label]) => (
-                    <SelectItem key={key} value={key}>{label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {!isSwiss && (
+              <div className="space-y-1.5">
+                <Label htmlFor="clientType">Type de client</Label>
+                <Select value={invoice.client.type} onValueChange={(v) => onChange({ ...invoice, client: { ...invoice.client, type: v as ClientType } })}>
+                  <SelectTrigger id="clientType">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(CLIENT_TYPES).map(([key, label]) => (
+                      <SelectItem key={key} value={key}>{label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label>Nom / Raison sociale</Label>
               <Input value={invoice.client.name} onChange={(e) => setClient("name", e.target.value)} placeholder="Nom du client ou société" />
             </div>
-            <div className="space-y-1.5">
-              <Label>Adresse</Label>
-              <Input value={invoice.client.address} onChange={(e) => setClient("address", e.target.value)} placeholder="10 avenue Victor Hugo, 69000 Lyon" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Adresse de livraison (si différente)</Label>
-              <Input value={invoice.client.deliveryAddress} onChange={(e) => setClient("deliveryAddress", e.target.value)} placeholder="5 quai du Port, 13002 Marseille" />
-            </div>
-            {invoice.client.type === "professional" && (
+            {isSwiss ? (
+              <PostalAddressFields
+                idPrefix="client"
+                address={invoice.client.postalAddress}
+                onChange={(postalAddress) => onChange({ ...invoice, client: { ...invoice.client, postalAddress } })}
+              />
+            ) : (
+              <div className="space-y-1.5">
+                <Label>Adresse</Label>
+                <Input value={invoice.client.address} onChange={(e) => setClient("address", e.target.value)} placeholder="10 avenue Victor Hugo, 69000 Lyon" />
+              </div>
+            )}
+            {!isSwiss && (
+              <div className="space-y-1.5">
+                <Label>Adresse de livraison (si différente)</Label>
+                <Input value={invoice.client.deliveryAddress} onChange={(e) => setClient("deliveryAddress", e.target.value)} placeholder="5 quai du Port, 13002 Marseille" />
+              </div>
+            )}
+            {!isSwiss && invoice.client.type === "professional" && (
               <>
                 <div className="space-y-1.5">
                   <Label>SIREN</Label>
@@ -231,7 +267,7 @@ export function InvoiceForm({ invoice, onChange }: Props) {
             )}
             <div className="space-y-1.5">
               <Label>Email</Label>
-              <Input type="email" value={invoice.client.email} onChange={(e) => setClient("email", e.target.value)} placeholder="client@example.fr" />
+              <Input type="email" value={invoice.client.email} onChange={(e) => setClient("email", e.target.value)} placeholder={isSwiss ? "client@example.ch" : "client@example.fr"} />
             </div>
           </CardContent>
         </Card>
@@ -246,7 +282,7 @@ export function InvoiceForm({ invoice, onChange }: Props) {
           <div className={cn("hidden sm:grid gap-2 text-xs text-muted-foreground px-1", itemColumns)}>
             <span>Description</span>
             <span>Qté</span>
-            <span>Prix unitaire HT (€)</span>
+            <span>Prix unitaire HT ({INVOICE_COUNTRIES[invoice.country].symbol})</span>
             {hasVat && <span>TVA (%)</span>}
             <span />
           </div>
@@ -273,7 +309,19 @@ export function InvoiceForm({ invoice, onChange }: Props) {
                 onChange={(e) => setItem(item.id, "unitPrice", parseFloat(e.target.value) || 0)}
                 onFocus={(e) => e.target.select()}
               />
-              {hasVat && (
+              {hasVat && isSwiss && (
+                <Select value={String(item.taxRate)} onValueChange={(v) => setItem(item.id, "taxRate", Number(v))}>
+                  <SelectTrigger aria-label="TVA (%)" className="w-full px-2">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SWISS_TAX_RATES.map((rate) => (
+                      <SelectItem key={rate} value={String(rate)}>{rate.toLocaleString("fr-CH")}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              {hasVat && !isSwiss && (
                 <Input
                   type="number"
                   aria-label="TVA (%)"
@@ -312,7 +360,7 @@ export function InvoiceForm({ invoice, onChange }: Props) {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {Object.entries(VAT_REGIMES).map(([key, label]) => (
+                  {Object.entries(isSwiss ? SWISS_VAT_REGIMES : VAT_REGIMES).map(([key, label]) => (
                     <SelectItem key={key} value={key}>{label}</SelectItem>
                   ))}
                 </SelectContent>
@@ -331,7 +379,7 @@ export function InvoiceForm({ invoice, onChange }: Props) {
                 onFocus={(e) => e.target.select()}
               />
             </div>
-            {hasVat && (
+            {hasVat && !isSwiss && (
               <div className="space-y-1.5">
                 <Label htmlFor="vatOnDebits">Paiement de la TVA</Label>
                 <Select value={invoice.vatOnDebits ? "debits" : "default"} onValueChange={(v) => set("vatOnDebits", v === "debits")}>
@@ -367,7 +415,9 @@ export function InvoiceForm({ invoice, onChange }: Props) {
               </SelectTrigger>
               <SelectContent>
                 {PAYMENT_METHODS.map((m) => (
-                  <SelectItem key={m} value={m}>{m === "CB" ? "Carte bancaire (CB)" : m}</SelectItem>
+                  <SelectItem key={m} value={m}>
+                    {m === "CB" ? "Carte bancaire (CB)" : isSwiss && m === "Virement bancaire" ? "Virement (QR-facture)" : m}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -375,12 +425,24 @@ export function InvoiceForm({ invoice, onChange }: Props) {
 
           {invoice.paymentMethod === "Virement bancaire" && (
             <div className="space-y-1.5">
-              <Label htmlFor="iban">IBAN / RIB</Label>
+              <Label htmlFor="iban">{isSwiss ? "IBAN" : "IBAN / RIB"}</Label>
               <Input
                 id="iban"
                 value={invoice.iban}
                 onChange={(e) => set("iban", e.target.value)}
-                placeholder="FR76 1234 5678 9012 3456 7890 123"
+                placeholder={isSwiss ? "CH93 0076 2011 6238 5295 7" : "FR76 1234 5678 9012 3456 7890 123"}
+              />
+            </div>
+          )}
+
+          {isSwiss && invoice.paymentMethod === "Virement bancaire" && needsQrReference(invoice.iban) && (
+            <div className="space-y-1.5">
+              <Label htmlFor="qrReference">Référence QR (27 chiffres, selon votre banque)</Label>
+              <Input
+                id="qrReference"
+                value={invoice.qrReference}
+                onChange={(e) => set("qrReference", e.target.value)}
+                placeholder="21 00000 00003 13947 14300 09017"
               />
             </div>
           )}

@@ -1,12 +1,62 @@
 export const PAYMENT_METHODS = ["Virement bancaire", "Chèque", "CB"] as const
 export type PaymentMethod = typeof PAYMENT_METHODS[number]
 
+// Modèle de facture : France en euros, Suisse en francs avec QR de paiement
+export const INVOICE_COUNTRIES = {
+  FR: { currency: "EUR", symbol: "€", locale: "fr-FR", defaultTaxRate: 20 },
+  CH: { currency: "CHF", symbol: "CHF", locale: "fr-CH", defaultTaxRate: 8.1 },
+} as const
+export type InvoiceCountry = keyof typeof INVOICE_COUNTRIES
+
+export function formatInvoiceAmount(amount: number, country: InvoiceCountry) {
+  const { currency, locale } = INVOICE_COUNTRIES[country]
+  return new Intl.NumberFormat(locale, { style: "currency", currency }).format(amount)
+}
+
 export const VAT_REGIMES = {
   normal: "TVA normale",
   franchise: "Sans TVA (franchise en base)",
   reverseCharge: "Autoliquidation (TVA due par le client)",
 } as const
 export type VatRegime = keyof typeof VAT_REGIMES
+
+export const SWISS_VAT_REGIMES = {
+  normal: "Assujetti à la TVA",
+  franchise: "Non assujetti à la TVA",
+} as const satisfies Partial<Record<VatRegime, string>>
+
+export const POSTAL_COUNTRIES: Record<string, string> = {
+  CH: "Suisse",
+  LI: "Liechtenstein",
+  FR: "France",
+  DE: "Allemagne",
+  IT: "Italie",
+  AT: "Autriche",
+  BE: "Belgique",
+  LU: "Luxembourg",
+  ES: "Espagne",
+  PT: "Portugal",
+  NL: "Pays-Bas",
+  GB: "Royaume-Uni",
+  US: "États-Unis",
+  CA: "Canada",
+}
+
+export interface PostalAddress {
+  street: string
+  buildingNumber: string
+  zip: string
+  city: string
+  country: string
+}
+
+export function formatPostalAddress({ street, buildingNumber, zip, city, country }: PostalAddress) {
+  return [
+    [street, buildingNumber],
+    [zip, city],
+    [country === "CH" ? "" : POSTAL_COUNTRIES[country]],
+  ].map((line) => line.filter(Boolean).join(" ")).filter(Boolean).join("\n")
+}
 
 export const OPERATION_TYPES = {
   services: "Prestation de services",
@@ -30,6 +80,7 @@ export interface InvoiceItem {
 }
 
 export interface Invoice {
+  country: InvoiceCountry
   number: string
   date: string
   dueDate: string
@@ -38,6 +89,7 @@ export interface Invoice {
   sender: {
     name: string
     address: string
+    postalAddress: PostalAddress
     email: string
     phone: string
     siret: string
@@ -50,6 +102,7 @@ export interface Invoice {
     type: ClientType
     name: string
     address: string
+    postalAddress: PostalAddress
     deliveryAddress: string
     email: string
     siren: string
@@ -63,6 +116,7 @@ export interface Invoice {
   operationType: OperationType | ""
   paymentMethod: PaymentMethod
   iban: string
+  qrReference: string
 }
 
 function round2(n: number) {
@@ -115,9 +169,21 @@ function isKeyOf<T extends object>(options: T, key: unknown): key is keyof T {
   return typeof key === "string" && Object.hasOwn(options, key)
 }
 
-export function normalizeInvoice(data: StoredInvoice): Invoice {
-  const defaultTaxRate = typeof data.taxRate === "number" ? data.taxRate : 20
+function normalizePostalAddress(data?: Partial<PostalAddress>): PostalAddress {
   return {
+    street: data?.street ?? "",
+    buildingNumber: data?.buildingNumber ?? "",
+    zip: data?.zip ?? "",
+    city: data?.city ?? "",
+    country: isKeyOf(POSTAL_COUNTRIES, data?.country) ? data.country : "CH",
+  }
+}
+
+export function normalizeInvoice(data: StoredInvoice): Invoice {
+  const country = isKeyOf(INVOICE_COUNTRIES, data.country) ? data.country : "FR"
+  const defaultTaxRate = typeof data.taxRate === "number" ? data.taxRate : INVOICE_COUNTRIES[country].defaultTaxRate
+  return {
+    country,
     number: data.number ?? `FAC-${new Date().getFullYear()}-001`,
     date: data.date ?? new Date().toISOString().split("T")[0],
     dueDate: data.dueDate ?? (() => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().split("T")[0] })(),
@@ -126,6 +192,7 @@ export function normalizeInvoice(data: StoredInvoice): Invoice {
     sender: {
       name: data.sender?.name ?? "",
       address: data.sender?.address ?? "",
+      postalAddress: normalizePostalAddress(data.sender?.postalAddress),
       email: data.sender?.email ?? "",
       phone: data.sender?.phone ?? "",
       siret: data.sender?.siret ?? "",
@@ -138,6 +205,7 @@ export function normalizeInvoice(data: StoredInvoice): Invoice {
       type: isKeyOf(CLIENT_TYPES, data.client?.type) ? data.client.type : "professional",
       name: data.client?.name ?? "",
       address: data.client?.address ?? "",
+      postalAddress: normalizePostalAddress(data.client?.postalAddress),
       deliveryAddress: data.client?.deliveryAddress ?? "",
       email: data.client?.email ?? "",
       siren: data.client?.siren ?? "",
@@ -161,9 +229,10 @@ export function normalizeInvoice(data: StoredInvoice): Invoice {
       ? (data.paymentMethod as PaymentMethod)
       : "Virement bancaire",
     iban: data.iban ?? "",
+    qrReference: data.qrReference ?? "",
   }
 }
 
-export function createEmptyInvoice(): Invoice {
-  return normalizeInvoice({ supplyDate: new Date().toISOString().split("T")[0] })
+export function createEmptyInvoice(country: InvoiceCountry = "FR"): Invoice {
+  return normalizeInvoice({ country, supplyDate: new Date().toISOString().split("T")[0] })
 }

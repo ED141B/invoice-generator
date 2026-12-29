@@ -1,4 +1,4 @@
-import { FileText, ScrollText, ClipboardList, HeartHandshake, Zap, Eye, Printer, History } from "lucide-react"
+import { FileText, QrCode, ScrollText, ClipboardList, HeartHandshake, Zap, Eye, Printer, History } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { SavedInvoicesPanel } from "@/components/SavedInvoicesPanel"
@@ -12,6 +12,7 @@ import type { SavedAssociationReceipt } from "@/types/savedAssociationReceipt"
 
 interface Props {
   onStart: () => void
+  onStartSwiss: () => void
   onStartReceipt: () => void
   onStartExpense: () => void
   onStartAssociationReceipt: () => void
@@ -39,6 +40,7 @@ interface Props {
 
 export function LandingPage({
   onStart,
+  onStartSwiss,
   onStartReceipt,
   onStartExpense,
   onStartAssociationReceipt,
@@ -92,6 +94,10 @@ export function LandingPage({
           <Button size="lg" className="min-w-44 text-base h-12" onClick={onStart}>
             <FileText className="size-5 mr-2" />
             Créer une facture
+          </Button>
+          <Button size="lg" variant="outline" className="min-w-44 text-base h-12" onClick={onStartSwiss}>
+            <QrCode className="size-5 mr-2" />
+            Facture suisse (CHF)
           </Button>
           <Button size="lg" variant="outline" className="min-w-44 text-base h-12" onClick={onStartReceipt}>
             <ScrollText className="size-5 mr-2" />

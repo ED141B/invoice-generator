@@ -1,203 +1,219 @@
 import { Separator } from "@/components/ui/separator"
-import { computeLineTotal, computeTotals, OPERATION_TYPES, type Invoice } from "@/types/invoice"
-import { formatDate } from "@/lib/utils"
+import { QrBill } from "@/components/QrBill"
+import { computeLineTotal, computeTotals, formatInvoiceAmount, formatPostalAddress, OPERATION_TYPES, type Invoice } from "@/types/invoice"
+import { cn, formatDate } from "@/lib/utils"
 
 interface Props {
   invoice: Invoice
 }
 
-const fmt = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" })
 const fmtRate = (rate: number) => `${rate.toLocaleString("fr-FR")} %`
 
 export function InvoicePreview({ invoice }: Props) {
   const { gross, discount, subtotal, taxes, total } = computeTotals(invoice)
+  const money = (amount: number) => formatInvoiceAmount(amount, invoice.country)
+  const isSwiss = invoice.country === "CH"
   const hasVat = invoice.vatRegime === "normal"
-  const isProfessional = invoice.client.type === "professional"
+  const isProfessional = !isSwiss && invoice.client.type === "professional"
   const isSoleTrader = /^(EI|entrepreneur individuel)$/i.test(invoice.sender.legalForm.trim())
 
   return (
-    <div className="bg-white text-gray-900 rounded-xl border shadow-sm p-8 space-y-8 print:p-0 print:space-y-5 print:shadow-none print:rounded-none print:border-none">
+    <div className={cn(
+      "bg-white text-gray-900 rounded-xl border shadow-sm overflow-hidden print:overflow-visible print:shadow-none print:rounded-none print:border-none",
+      isSwiss && "print:w-[210mm] print:min-h-[296mm] print:flex print:flex-col",
+    )}>
+      {/* La section paiement suisse occupe toute la largeur de la page A4 */}
+      {isSwiss && <style>{"@page { size: A4; margin: 0 }"}</style>}
+      <div className={cn("p-8 space-y-8 print:space-y-5", isSwiss ? "print:px-[15mm] print:py-[10mm] print:box-decoration-clone" : "print:p-0")}>
 
-      {/* En-tête */}
-      <div className="flex justify-between items-start gap-4">
+        {/* En-tête */}
+        <div className="flex justify-between items-start gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">FACTURE</h1>
+            <p className="text-sm text-gray-500 mt-1">N° {invoice.number || "—"}</p>
+          </div>
+          <div className="text-right text-sm space-y-0.5">
+            <p><span className="text-gray-500">Date d'émission :</span> {formatDate(invoice.date)}</p>
+            <p><span className="text-gray-500">Date d'échéance :</span> {formatDate(invoice.dueDate)}</p>
+            {invoice.supplyDate && (
+              <p><span className="text-gray-500">Date de prestation / livraison :</span> {formatDate(invoice.supplyDate)}</p>
+            )}
+            {invoice.orderNumber && (
+              <p><span className="text-gray-500">N° de commande :</span> {invoice.orderNumber}</p>
+            )}
+          </div>
+        </div>
+
+        <Separator />
+
+        {/* Émetteur + Client */}
+        <div className="grid grid-cols-2 gap-8 text-sm">
+          <div className="space-y-0.5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Émetteur</p>
+            <p className="font-semibold">{invoice.sender.name || "—"}</p>
+            {!isSwiss && invoice.sender.legalForm && (
+              <p className="text-gray-600">
+                {isSoleTrader ? "Entrepreneur individuel (EI)" : invoice.sender.legalForm}
+                {!isSoleTrader && invoice.sender.capital && ` au capital de ${invoice.sender.capital}`}
+              </p>
+            )}
+            <p className="text-gray-600 whitespace-pre-line">{isSwiss ? formatPostalAddress(invoice.sender.postalAddress) : invoice.sender.address}</p>
+            {invoice.sender.siret && (
+              <p className="text-gray-600">SIRET : {invoice.sender.siret}</p>
+            )}
+            {invoice.sender.vatNumber && (
+              <p className="text-gray-600">{isSwiss ? "N° IDE / TVA" : "N° TVA"} : {invoice.sender.vatNumber}</p>
+            )}
+            {invoice.sender.email && <p className="text-gray-600">{invoice.sender.email}</p>}
+            {invoice.sender.phone && <p className="text-gray-600">{invoice.sender.phone}</p>}
+          </div>
+          <div className="space-y-0.5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Client</p>
+            <p className="font-semibold">{invoice.client.name || "—"}</p>
+            <p className="text-gray-600 whitespace-pre-line">{isSwiss ? formatPostalAddress(invoice.client.postalAddress) : invoice.client.address}</p>
+            {invoice.client.deliveryAddress && (
+              <p className="text-gray-600">Livraison : {invoice.client.deliveryAddress}</p>
+            )}
+            {isProfessional && invoice.client.siren && <p className="text-gray-600">SIREN : {invoice.client.siren}</p>}
+            {isProfessional && invoice.client.vatNumber && <p className="text-gray-600">N° TVA : {invoice.client.vatNumber}</p>}
+            {invoice.client.email && <p className="text-gray-600">{invoice.client.email}</p>}
+          </div>
+        </div>
+
+        <Separator />
+
+        {/* Tableau des prestations */}
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">FACTURE</h1>
-          <p className="text-sm text-gray-500 mt-1">N° {invoice.number || "—"}</p>
-        </div>
-        <div className="text-right text-sm space-y-0.5">
-          <p><span className="text-gray-500">Date d'émission :</span> {formatDate(invoice.date)}</p>
-          <p><span className="text-gray-500">Date d'échéance :</span> {formatDate(invoice.dueDate)}</p>
-          {invoice.supplyDate && (
-            <p><span className="text-gray-500">Date de prestation / livraison :</span> {formatDate(invoice.supplyDate)}</p>
-          )}
-          {invoice.orderNumber && (
-            <p><span className="text-gray-500">N° de commande :</span> {invoice.orderNumber}</p>
-          )}
-        </div>
-      </div>
-
-      <Separator />
-
-      {/* Émetteur + Client */}
-      <div className="grid grid-cols-2 gap-8 text-sm">
-        <div className="space-y-0.5">
-          <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Émetteur</p>
-          <p className="font-semibold">{invoice.sender.name || "—"}</p>
-          {invoice.sender.legalForm && (
-            <p className="text-gray-600">
-              {isSoleTrader ? "Entrepreneur individuel (EI)" : invoice.sender.legalForm}
-              {!isSoleTrader && invoice.sender.capital && ` au capital de ${invoice.sender.capital}`}
-            </p>
-          )}
-          <p className="text-gray-600 whitespace-pre-line">{invoice.sender.address}</p>
-          {invoice.sender.siret && (
-            <p className="text-gray-600">SIRET : {invoice.sender.siret}</p>
-          )}
-          {invoice.sender.vatNumber && (
-            <p className="text-gray-600">N° TVA : {invoice.sender.vatNumber}</p>
-          )}
-          {invoice.sender.email && <p className="text-gray-600">{invoice.sender.email}</p>}
-          {invoice.sender.phone && <p className="text-gray-600">{invoice.sender.phone}</p>}
-        </div>
-        <div className="space-y-0.5">
-          <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Client</p>
-          <p className="font-semibold">{invoice.client.name || "—"}</p>
-          <p className="text-gray-600 whitespace-pre-line">{invoice.client.address}</p>
-          {invoice.client.deliveryAddress && (
-            <p className="text-gray-600">Livraison : {invoice.client.deliveryAddress}</p>
-          )}
-          {isProfessional && invoice.client.siren && <p className="text-gray-600">SIREN : {invoice.client.siren}</p>}
-          {isProfessional && invoice.client.vatNumber && <p className="text-gray-600">N° TVA : {invoice.client.vatNumber}</p>}
-          {invoice.client.email && <p className="text-gray-600">{invoice.client.email}</p>}
-        </div>
-      </div>
-
-      <Separator />
-
-      {/* Tableau des prestations */}
-      <div>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-gray-400 text-xs uppercase tracking-wider">
-              <th className="pb-2 font-medium">Désignation</th>
-              <th className="pb-2 font-medium text-right w-16">Qté</th>
-              <th className="pb-2 font-medium text-right w-28">Prix unit. HT</th>
-              {hasVat && <th className="pb-2 font-medium text-right w-16">TVA</th>}
-              <th className="pb-2 font-medium text-right w-28">Total HT</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {invoice.items.map((item) => (
-              <tr key={item.id}>
-                <td className="py-2.5">{item.description || <span className="text-gray-300 italic">Sans description</span>}</td>
-                <td className="py-2.5 text-right text-gray-600">{item.quantity}</td>
-                <td className="py-2.5 text-right text-gray-600">{fmt.format(item.unitPrice)}</td>
-                {hasVat && <td className="py-2.5 text-right text-gray-600">{fmtRate(item.taxRate)}</td>}
-                <td className="py-2.5 text-right font-medium">{fmt.format(computeLineTotal(item))}</td>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b text-left text-gray-400 text-xs uppercase tracking-wider">
+                <th className="pb-2 font-medium">Désignation</th>
+                <th className="pb-2 font-medium text-right w-16">Qté</th>
+                <th className="pb-2 font-medium text-right w-28">Prix unit. HT</th>
+                {hasVat && <th className="pb-2 font-medium text-right w-16">TVA</th>}
+                <th className="pb-2 font-medium text-right w-28">Total HT</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {invoice.items.map((item) => (
+                <tr key={item.id}>
+                  <td className="py-2.5">{item.description || <span className="text-gray-300 italic">Sans description</span>}</td>
+                  <td className="py-2.5 text-right text-gray-600">{item.quantity}</td>
+                  <td className="py-2.5 text-right text-gray-600">{money(item.unitPrice)}</td>
+                  {hasVat && <td className="py-2.5 text-right text-gray-600">{fmtRate(item.taxRate)}</td>}
+                  <td className="py-2.5 text-right font-medium">{money(computeLineTotal(item))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
-      {/* Totaux */}
-      <div className="flex justify-end">
-        <div className="w-64 space-y-2 text-sm">
-          {discount > 0 && (
-            <>
-              <div className="flex justify-between text-gray-600">
-                <span>Total brut HT</span>
-                <span>{fmt.format(gross)}</span>
-              </div>
-              <div className="flex justify-between text-gray-600">
-                <span>Remise ({fmtRate(invoice.discountRate)})</span>
-                <span>− {fmt.format(discount)}</span>
-              </div>
-            </>
-          )}
-          <div className="flex justify-between text-gray-600">
-            <span>Total HT</span>
-            <span>{fmt.format(subtotal)}</span>
-          </div>
-          {hasVat && taxes.map(({ rate, base, tax }) => (
-            <div key={rate} className="flex justify-between text-gray-600">
-              <span>TVA {fmtRate(rate)}{taxes.length > 1 && ` sur ${fmt.format(base)}`}</span>
-              <span>{fmt.format(tax)}</span>
+        {/* Totaux */}
+        <div className="flex justify-end">
+          <div className="w-64 space-y-2 text-sm">
+            {discount > 0 && (
+              <>
+                <div className="flex justify-between text-gray-600">
+                  <span>Total brut HT</span>
+                  <span>{money(gross)}</span>
+                </div>
+                <div className="flex justify-between text-gray-600">
+                  <span>Remise ({fmtRate(invoice.discountRate)})</span>
+                  <span>− {money(discount)}</span>
+                </div>
+              </>
+            )}
+            <div className="flex justify-between text-gray-600">
+              <span>Total HT</span>
+              <span>{money(subtotal)}</span>
             </div>
-          ))}
-          <Separator />
-          <div className="flex justify-between font-bold text-base">
-            <span>{hasVat ? "Total TTC" : "Net à payer"}</span>
-            <span>{fmt.format(total)}</span>
+            {hasVat && taxes.map(({ rate, base, tax }) => (
+              <div key={rate} className="flex justify-between text-gray-600">
+                <span>TVA {fmtRate(rate)}{taxes.length > 1 && ` sur ${money(base)}`}</span>
+                <span>{money(tax)}</span>
+              </div>
+            ))}
+            <Separator />
+            <div className="flex justify-between font-bold text-base">
+              <span>{hasVat ? "Total TTC" : "Net à payer"}</span>
+              <span>{money(total)}</span>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Mentions liées à l'opération */}
-      <div className="text-sm text-gray-700 space-y-1 empty:hidden">
-        {invoice.vatRegime === "franchise" && <p>TVA non applicable, art. 293 B du code général des impôts</p>}
-        {invoice.vatRegime === "reverseCharge" && <p>Autoliquidation</p>}
-        {invoice.operationType && <p>Nature de l'opération : {OPERATION_TYPES[invoice.operationType].toLowerCase()}</p>}
-        {hasVat && invoice.vatOnDebits && <p>Option pour le paiement de la taxe d'après les débits</p>}
-      </div>
-
-      {/* Notes */}
-      {invoice.notes && (
-        <>
-          <Separator />
-          <div className="text-sm text-gray-600 space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">Notes</p>
-            <p className="whitespace-pre-line">{invoice.notes}</p>
-          </div>
-        </>
-      )}
-
-      <Separator />
-
-      {/* CONDITIONS DE PAIEMENT */}
-      <div className="space-y-2 text-sm">
-        <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">1. Conditions de paiement</p>
-        <div className="text-gray-700 space-y-1">
-          <p><span className="font-medium">Date d'échéance :</span> {formatDate(invoice.dueDate)}</p>
-          <p><span className="font-medium">Mode de paiement :</span> {invoice.paymentMethod}</p>
-          {invoice.paymentMethod === "Virement bancaire" && (
-            <p><span className="font-medium">IBAN :</span> {invoice.iban || "—"}</p>
+        {/* Mentions liées à l'opération */}
+        <div className="text-sm text-gray-700 space-y-1 empty:hidden">
+          {invoice.vatRegime === "franchise" && (
+            <p>{isSwiss ? "Non assujetti à la TVA (art. 10 LTVA)" : "TVA non applicable, art. 293 B du code général des impôts"}</p>
           )}
+          {invoice.vatRegime === "reverseCharge" && <p>Autoliquidation</p>}
+          {invoice.operationType && <p>Nature de l'opération : {OPERATION_TYPES[invoice.operationType].toLowerCase()}</p>}
+          {!isSwiss && hasVat && invoice.vatOnDebits && <p>Option pour le paiement de la taxe d'après les débits</p>}
         </div>
+
+        {/* Notes */}
+        {invoice.notes && (
+          <>
+            <Separator />
+            <div className="text-sm text-gray-600 space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">Notes</p>
+              <p className="whitespace-pre-line">{invoice.notes}</p>
+            </div>
+          </>
+        )}
+
+        <Separator />
+
+        {/* CONDITIONS DE PAIEMENT */}
+        <div className="space-y-2 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">{!isSwiss && "1. "}Conditions de paiement</p>
+          <div className="text-gray-700 space-y-1">
+            <p><span className="font-medium">Date d'échéance :</span> {formatDate(invoice.dueDate)}</p>
+            <p><span className="font-medium">Mode de paiement :</span> {invoice.paymentMethod}</p>
+            {invoice.paymentMethod === "Virement bancaire" && (
+              <p><span className="font-medium">IBAN :</span> {invoice.iban || "—"}</p>
+            )}
+            {isSwiss && <p className="text-xs text-gray-500">En cas de retard, un intérêt moratoire de 5 % l'an est dû (art. 104 CO).</p>}
+          </div>
+        </div>
+
+        {/* MENTIONS LÉGALES OBLIGATOIRES — texte fixe, non modifiable */}
+        {!isSwiss && (
+          <div className="space-y-3 text-xs text-gray-500 border-t pt-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+              2. Mentions légales obligatoires{isProfessional && " (Art. L441-10 du Code de Commerce)"}
+            </p>
+            <p>
+              <span className="font-semibold text-gray-600">Pénalités de retard : </span>
+              En cas de retard de paiement, des pénalités de retard seront appliquées au taux de 3 fois
+              le taux d'intérêt légal en vigueur (taux légal × 3), exigibles dès le lendemain de la date
+              d'échéance, sans qu'un rappel soit nécessaire.
+            </p>
+            {isProfessional && (
+              <p>
+                <span className="font-semibold text-gray-600">Indemnité forfaitaire pour frais de recouvrement : </span>
+                Conformément à l'article D441-5 du Code de Commerce, une indemnité forfaitaire de 40 € sera
+                due de plein droit en cas de retard de paiement. Une indemnité complémentaire pourra être
+                réclamée, sur justificatifs, lorsque les frais de recouvrement exposés sont supérieurs à
+                ce montant forfaitaire.
+              </p>
+            )}
+            <p>
+              <span className="font-semibold text-gray-600">Escompte pour paiement anticipé : </span>
+              Aucun escompte n'est accordé pour paiement anticipé.
+            </p>
+            {invoice.sender.insurance && (
+              <p className="whitespace-pre-line">
+                <span className="font-semibold text-gray-600">Assurance professionnelle : </span>
+                {invoice.sender.insurance}
+              </p>
+            )}
+          </div>
+        )}
+
       </div>
 
-      {/* MENTIONS LÉGALES OBLIGATOIRES — texte fixe, non modifiable */}
-      <div className="space-y-3 text-xs text-gray-500 border-t pt-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
-          2. Mentions légales obligatoires{isProfessional && " (Art. L441-10 du Code de Commerce)"}
-        </p>
-        <p>
-          <span className="font-semibold text-gray-600">Pénalités de retard : </span>
-          En cas de retard de paiement, des pénalités de retard seront appliquées au taux de 3 fois
-          le taux d'intérêt légal en vigueur (taux légal × 3), exigibles dès le lendemain de la date
-          d'échéance, sans qu'un rappel soit nécessaire.
-        </p>
-        {isProfessional && (
-          <p>
-            <span className="font-semibold text-gray-600">Indemnité forfaitaire pour frais de recouvrement : </span>
-            Conformément à l'article D441-5 du Code de Commerce, une indemnité forfaitaire de 40 € sera
-            due de plein droit en cas de retard de paiement. Une indemnité complémentaire pourra être
-            réclamée, sur justificatifs, lorsque les frais de recouvrement exposés sont supérieurs à
-            ce montant forfaitaire.
-          </p>
-        )}
-        <p>
-          <span className="font-semibold text-gray-600">Escompte pour paiement anticipé : </span>
-          Aucun escompte n'est accordé pour paiement anticipé.
-        </p>
-        {invoice.sender.insurance && (
-          <p className="whitespace-pre-line">
-            <span className="font-semibold text-gray-600">Assurance professionnelle : </span>
-            {invoice.sender.insurance}
-          </p>
-        )}
-      </div>
-
+      {isSwiss && invoice.paymentMethod === "Virement bancaire" && <QrBill invoice={invoice} />}
     </div>
   )
 }

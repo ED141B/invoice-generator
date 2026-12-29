@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 import { useVoiceAgent, type ChatMessage } from "@/hooks/useVoiceAgent"
 import { useApiKey } from "@/hooks/useApiKey"
 import { ApiKeySetup, ApiKeyReset } from "@/components/ApiKeySetup"
-import { type Invoice } from "@/types/invoice"
+import { INVOICE_COUNTRIES, type Invoice } from "@/types/invoice"
 
 interface Props {
   invoice: Invoice
@@ -26,10 +26,10 @@ const TOOL_LABELS: Record<string, string> = {
   update_last_item: "Ligne mise à jour",
 }
 
-function ToolBadge({ toolName, input }: { toolName: string; input: Record<string, unknown> }) {
+function ToolBadge({ toolName, input, currency }: { toolName: string; input: Record<string, unknown>; currency: string }) {
   let detail = ""
   if (toolName === "update_client") detail = ` → ${input.name}`
-  else if (toolName === "add_item") detail = ` — ${input.description} (${input.unitPrice} €)`
+  else if (toolName === "add_item") detail = ` — ${input.description} (${input.unitPrice} ${currency})`
   else if (toolName === "set_tax_rate") detail = ` → ${input.rate} %`
   else if (toolName === "set_payment_method") detail = ` → ${input.method}`
 
@@ -41,7 +41,7 @@ function ToolBadge({ toolName, input }: { toolName: string; input: Record<string
   )
 }
 
-function MessageBubble({ message }: { message: ChatMessage }) {
+function MessageBubble({ message, currency }: { message: ChatMessage; currency: string }) {
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
@@ -59,7 +59,7 @@ function MessageBubble({ message }: { message: ChatMessage }) {
         {message.toolActions && message.toolActions.length > 0 && (
           <div className="flex flex-col gap-1 pt-0.5">
             {message.toolActions.map((action, i) => (
-              <ToolBadge key={i} toolName={action.toolName} input={action.input} />
+              <ToolBadge key={i} toolName={action.toolName} input={action.input} currency={currency} />
             ))}
           </div>
         )}
@@ -132,7 +132,7 @@ export function VoiceChatbot({ invoice, onChange }: Props) {
           </p>
         )}
         {messages.map((msg, i) => (
-          <MessageBubble key={i} message={msg} />
+          <MessageBubble key={i} message={msg} currency={INVOICE_COUNTRIES[invoice.country].symbol} />
         ))}
         {status === "processing" && (
           <div className="flex justify-start">

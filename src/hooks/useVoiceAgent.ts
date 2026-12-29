@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from "react"
 import { generateText, stepCountIs } from "ai"
-import { createModel, DEFAULT_MODEL, SYSTEM_PROMPT, invoiceTools } from "@/config/ai"
+import { createModel, DEFAULT_MODEL, getSystemPrompt, invoiceTools } from "@/config/ai"
 import { createEmptyItem, type Invoice } from "@/types/invoice"
 
 export type AgentStatus = "idle" | "listening" | "processing" | "success" | "error"
@@ -53,6 +53,13 @@ export function useVoiceAgent({ invoice, onChange, apiKey }: UseVoiceAgentProps)
             ...inv.client,
             name: (input.name as string) ?? inv.client.name,
             address: (input.address as string) ?? inv.client.address,
+            postalAddress: {
+              ...inv.client.postalAddress,
+              street: (input.street as string) ?? inv.client.postalAddress.street,
+              buildingNumber: (input.buildingNumber as string) ?? inv.client.postalAddress.buildingNumber,
+              zip: (input.zip as string) ?? inv.client.postalAddress.zip,
+              city: (input.city as string) ?? inv.client.postalAddress.city,
+            },
             email: (input.email as string) ?? inv.client.email,
           },
         }),
@@ -118,7 +125,7 @@ export function useVoiceAgent({ invoice, onChange, apiKey }: UseVoiceAgentProps)
       try {
         const result = await generateText({
           model: createModel(DEFAULT_MODEL, apiKey),
-          system: SYSTEM_PROMPT,
+          system: getSystemPrompt(invoiceRef.current.country),
           prompt: transcript,
           tools: invoiceTools,
           stopWhen: stepCountIs(10),
