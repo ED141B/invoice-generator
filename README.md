@@ -12,6 +12,7 @@ Conçue pour les freelances et les petites entreprises françaises et suisses.
 
 ### Documents
 - **Factures (France, EUR)** — numérotation automatique, TVA par ligne, remise, franchise en base ou autoliquidation, mentions légales françaises
+- **Factures (Suisse, CHF)** — TVA suisse et QR-facture (récépissé et section paiement)
 - **Reçus** — génération rapide depuis les informations expéditeur existantes
 - **Notes de frais (Suisse, CHF)** — saisie HT ou TTC, taux de TVA suisses, date d'archivage
 - **Reçus d'association (Suisse, CHF)** — remboursement de frais pour associations à but non lucratif
@@ -46,10 +47,13 @@ Conçue pour les freelances et les petites entreprises françaises et suisses.
 | Shadcn/UI | Composants UI |
 | AI SDK (Vercel) + Google Gemini | Chatbot vocal |
 | Lucide React | Icônes |
+| SwissQRBill | QR-facture suisse |
 
 ---
 
 ## Installation
+
+> Réservée à l'auteur et aux personnes ayant son autorisation (voir [Licence](#licence)).
 
 ```bash
 git clone https://github.com/ED141B/invoice-generator.git
@@ -85,3 +89,5 @@ npm run lint    # ESLint
 ## Licence
 
 Propriétaire — tous droits réservés. Copie, réutilisation et redistribution interdites. Voir [LICENSE](LICENSE).
+
+Les bibliothèques utilisées restent soumises à leur propre licence.
