@@ -1,3 +1,5 @@
+import { round2, toIsoDate } from "@/lib/utils"
+
 export const SWISS_TAX_RATES = [0, 2.6, 3.8, 8.1] as const
 export type SwissTaxRate = typeof SWISS_TAX_RATES[number]
 
@@ -81,10 +83,6 @@ export interface ExpenseReport {
   currency: "CHF"
 }
 
-function round2(n: number) {
-  return Math.round(n * 100) / 100
-}
-
 export function computeItemTTC(amountHT: number, taxRate: number) {
   return round2(amountHT * (1 + taxRate / 100))
 }
@@ -108,7 +106,7 @@ export function computeExpenseTotals(items: ExpenseItem[]) {
 export function createEmptyExpenseItem(): ExpenseItem {
   return {
     id: crypto.randomUUID(),
-    date: new Date().toISOString().split("T")[0],
+    date: toIsoDate(),
     category: "Autre",
     description: "",
     amountHT: 0,
@@ -150,7 +148,7 @@ function escapeHtml(value: string): string {
 }
 
 export function normalizeExpenseReport(data: Partial<ExpenseReport>): ExpenseReport {
-  const today = new Date().toISOString().split("T")[0]
+  const today = toIsoDate()
   return {
     number: data.number ?? `NDF-${new Date().getFullYear()}-001`,
     periodStart: data.periodStart ?? today,
@@ -201,7 +199,7 @@ export function normalizeExpenseReport(data: Partial<ExpenseReport>): ExpenseRep
 }
 
 export function createEmptyExpenseReport(): ExpenseReport {
-  const today = new Date().toISOString().split("T")[0]
+  const today = toIsoDate()
   return {
     number: `NDF-${new Date().getFullYear()}-001`,
     periodStart: today,

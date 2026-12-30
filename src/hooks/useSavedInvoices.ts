@@ -1,68 +1,44 @@
-import { useState, useCallback } from "react"
+import { useCallback } from "react"
 import { normalizeInvoice, type Invoice } from "@/types/invoice"
 import { type SavedInvoice, createSavedInvoice } from "@/types/savedInvoice"
+import { deepCopy, releaseDeletedNumbers, rememberDeletedNumber, useStoredList } from "@/hooks/useStoredList"
 
-const STORAGE_KEY = "invoice-history"
-
-function deepCopy<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T
-}
-
-function load(): SavedInvoice[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as SavedInvoice[]
-    return parsed.map((s) => ({ ...s, invoice: normalizeInvoice(s.invoice) }))
-  } catch {
-    return []
-  }
-}
-
-function persist(items: SavedInvoice[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+function parse(data: unknown[]): SavedInvoice[] {
+  return data
+    .filter((s): s is SavedInvoice => s !== null && typeof s === "object" && "invoice" in s)
+    .map((s) => ({ ...s, invoice: normalizeInvoice(s.invoice) }))
 }
 
 export function useSavedInvoices() {
-  const [savedInvoices, setSavedInvoices] = useState<SavedInvoice[]>(load)
+  const { items: savedInvoices, update, rename: renameInvoice, countUse } = useStoredList("invoice-history", parse)
 
-  const saveInvoice = useCallback((title: string, invoice: Invoice) => {
-    const snapshot = deepCopy(invoice)
-    setSavedInvoices((prev) => {
-      const next = [createSavedInvoice(title, snapshot), ...prev]
-      persist(next)
-      return next
-    })
-  }, [])
-
-  const renameInvoice = useCallback((id: string, title: string) => {
-    setSavedInvoices((prev) => {
-      const next = prev.map((s) => (s.id === id ? { ...s, title } : s))
-      persist(next)
-      return next
-    })
-  }, [])
+  const saveInvoice = useCallback((title: string, invoice: Invoice): boolean => {
+    const isSaved = update((current) => [createSavedInvoice(title, deepCopy(invoice)), ...current])
+    if (isSaved) releaseDeletedNumbers(invoice.number)
+    return isSaved
+  }, [update])
 
   const removeInvoice = useCallback((id: string) => {
-    setSavedInvoices((prev) => {
-      const next = prev.filter((s) => s.id !== id)
-      persist(next)
-      return next
+    let removedNumber: string | undefined
+    const isRemoved = update((current) => {
+      removedNumber = current.find((s) => s.id === id)?.invoice.number
+      return current.filter((s) => s.id !== id)
     })
-  }, [])
+    if (isRemoved && removedNumber) rememberDeletedNumber(removedNumber)
+  }, [update])
 
   const duplicateInvoice = useCallback((id: string): Invoice | null => {
     const found = savedInvoices.find((s) => s.id === id)
     if (!found) return null
-    setSavedInvoices((prev) => {
-      const next = prev.map((s) =>
-        s.id === id ? { ...s, usageCount: s.usageCount + 1 } : s
-      )
-      persist(next)
-      return next
-    })
+    countUse(id)
     return deepCopy(found.invoice)
-  }, [savedInvoices])
+  }, [savedInvoices, countUse])
 
-  return { savedInvoices, saveInvoice, renameInvoice, removeInvoice, duplicateInvoice }
+  return {
+    savedInvoices,
+    saveInvoice,
+    renameInvoice,
+    removeInvoice,
+    duplicateInvoice,
+  }
 }

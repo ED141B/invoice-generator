@@ -37,6 +37,10 @@ src/
 │   ├── QrBill.tsx            ← section paiement suisse (règles dans src/lib/qrBill.ts)
 │   └── ui/                  ← composants Shadcn (badge, button, card, input,
 │                                label, select, separator, table)
+├── hooks/
+│   ├── useStoredList.ts      ← sauvegarde commune (plusieurs onglets, numéros supprimés) — passer par lui
+│   └── useSaved*.ts          ← listes sauvegardées par type de document
+├── lib/utils.ts              ← cn(), round2() pour les montants, toIsoDate() pour les dates du jour
 ├── App.tsx                   ← navigation entre pages + état global Invoice
 └── index.css                 ← thème CSS (ne pas modifier)
 ```

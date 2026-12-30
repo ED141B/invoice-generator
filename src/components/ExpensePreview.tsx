@@ -46,7 +46,7 @@ export function ExpensePreview({ expense }: Props) {
           <p className="font-semibold">{expense.company.name || "—"}</p>
           <p className="text-gray-600 whitespace-pre-line">{expense.company.address}</p>
           {expense.vatExempt ? (
-            <p className="text-gray-600 text-xs mt-1">Exonéré de TVA (art. 10 LTVA)</p>
+            <p className="text-gray-600 text-xs mt-1">Non assujettie à la TVA (art. 10 LTVA)</p>
           ) : expense.company.vatNumber ? (
             <p className="text-gray-600">N° TVA : {expense.company.vatNumber}</p>
           ) : null}
@@ -199,7 +199,7 @@ export function ExpensePreview({ expense }: Props) {
         </p>
         <p>
           {expense.vatExempt
-            ? "L'association est exonérée de la TVA conformément à l'art. 10 LTVA. La TVA payée aux fournisseurs n'est pas récupérable et reste comprise dans le total."
+            ? "L'association n'est pas assujettie à la TVA (art. 10 LTVA). La TVA payée aux fournisseurs n'est pas récupérable et reste comprise dans le total."
             : `Les taux de TVA appliqués sont conformes à la LTVA : taux normal 8,1 % · hébergement 3,8 % · taux réduit 2,6 %.${expense.company.vatNumber ? ` Assujetti sous N° ${expense.company.vatNumber}.` : ""}`
           }
         </p>

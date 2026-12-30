@@ -16,6 +16,7 @@ import { createCreditNote, createEmptyInvoice, createInvoiceFromQuote, DOCUMENT_
 import { createEmptyReceipt, generateNextReceiptNumber, type Receipt } from "@/types/receipt"
 import { createEmptyExpenseReport, generateNextExpenseNumber, type ExpenseReport } from "@/types/expense"
 import { createEmptyAssociationReceipt, generateNextArNumber, type AssociationReceipt } from "@/types/associationReceipt"
+import { getDeletedNumbers, STORAGE_FAILED_EVENT } from "@/hooks/useStoredList"
 import { useSavedInvoices } from "@/hooks/useSavedInvoices"
 import { useSavedReceipts } from "@/hooks/useSavedReceipts"
 import { useSavedExpenses } from "@/hooks/useSavedExpenses"
@@ -36,6 +37,10 @@ function replacementNumber<T extends { number: string }>(
   const numbers = saved.map((d) => d.number)
   const isTaken = numbers.includes(document.number) && !saved.some((d) => isSameDocument(d, document))
   return isTaken ? generateNext(numbers) : undefined
+}
+
+function hasLines(items: { description: string; unitPrice?: number; amountHT?: number }[]) {
+  return items.some((item) => item.description || item.unitPrice || item.amountHT)
 }
 
 export default function App() {
@@ -64,6 +69,13 @@ export default function App() {
   const [showResetConfirm, setShowResetConfirm] = useState(false)
   const [showPreview, setShowPreview] = useState(false)
   const [showManual, setShowManual] = useState(false)
+  const [pendingReplace, setPendingReplace] = useState<(() => void) | null>(null)
+  const [storageFailed, setStorageFailed] = useState(false)
+  useEffect(() => {
+    const handleFailure = () => setStorageFailed(true)
+    window.addEventListener(STORAGE_FAILED_EVENT, handleFailure)
+    return () => window.removeEventListener(STORAGE_FAILED_EVENT, handleFailure)
+  }, [])
 
   // ── Nouveaux documents : toujours le prochain numéro libre ──────────────────
 
@@ -76,7 +88,7 @@ export default function App() {
   }
 
   function nextInvoiceNumber(type: DocumentType) {
-    return generateNextInvoiceNumber(savedInvoices.map((s) => s.invoice.number), type)
+    return generateNextInvoiceNumber([...getDeletedNumbers(), ...savedInvoices.map((s) => s.invoice.number)], type)
   }
 
   function newInvoice(country: InvoiceCountry, type: DocumentType): Invoice {
@@ -91,17 +103,53 @@ export default function App() {
     }
   }
 
+  function nextReceiptNumber() {
+    return generateNextReceiptNumber([...getDeletedNumbers(), ...savedReceipts.map((s) => s.receipt.number)])
+  }
+
+  function nextExpenseNumber() {
+    return generateNextExpenseNumber([...getDeletedNumbers(), ...savedExpenses.map((s) => s.expense.number)])
+  }
+
+  function nextArNumber() {
+    return generateNextArNumber([...getDeletedNumbers(), ...savedAssociationReceipts.map((s) => s.receipt.number)])
+  }
+
   function newReceipt(sender?: Receipt["sender"]): Receipt {
-    return { ...createEmptyReceipt(sender), number: generateNextReceiptNumber(savedReceipts.map((s) => s.receipt.number)) }
+    return { ...createEmptyReceipt(sender), number: nextReceiptNumber() }
   }
 
   function newExpense(): ExpenseReport {
-    return { ...createEmptyExpenseReport(), number: generateNextExpenseNumber(savedExpenses.map((s) => s.expense.number)) }
+    return { ...createEmptyExpenseReport(), number: nextExpenseNumber() }
   }
 
   function newAssociationReceipt(): AssociationReceipt {
-    return { ...createEmptyAssociationReceipt(), number: generateNextArNumber(savedAssociationReceipts.map((s) => s.receipt.number)) }
+    return { ...createEmptyAssociationReceipt(), number: nextArNumber() }
   }
+
+  // ── Brouillon non sauvegardé : demander avant de le remplacer ───────────────
+
+  function confirmReplace(isUnsaved: boolean, replace: () => void) {
+    if (isUnsaved) setPendingReplace(() => replace)
+    else replace()
+  }
+
+  function isUnsavedInvoice(country: InvoiceCountry, type: DocumentType) {
+    const draft = invoiceDrafts[country][type]
+    const { name, address, postalAddress } = draft.client
+    const hasContent = Boolean(name || address || postalAddress.street || postalAddress.city || draft.notes || hasLines(draft.items))
+    return hasContent && !savedInvoices.some((s) => isSameDocument(s.invoice, draft))
+  }
+
+  const isReceiptFilled = Boolean(receipt.client.name || receipt.client.address || receipt.description || receipt.amountHT)
+  const isReceiptSaved = savedReceipts.some((s) => isSameDocument(s.receipt, receipt))
+  const isUnsavedReceipt = isReceiptFilled && !isReceiptSaved
+  const isUnsavedExpense =
+    Boolean(expense.employee.name || expense.project || expense.associativeReason || expense.notes || hasLines(expense.items)) &&
+    !savedExpenses.some((s) => isSameDocument(s.expense, expense))
+  const isUnsavedAssociationReceipt =
+    Boolean(associationReceipt.requester.name || associationReceipt.associativeReason || associationReceipt.notes || hasLines(associationReceipt.items)) &&
+    !savedAssociationReceipts.some((s) => isSameDocument(s.receipt, associationReceipt))
 
   // Un document déjà sauvegardé à l'identique est terminé : on repart sur un nouveau
   // numéro en gardant l'émetteur. Un brouillon non sauvegardé est conservé.
@@ -133,9 +181,7 @@ export default function App() {
   }
 
   function handleReceiptStart() {
-    const isDraft = Boolean(receipt.client.name || receipt.client.address || receipt.description || receipt.amountHT)
-    const isSaved = savedReceipts.some((s) => isSameDocument(s.receipt, receipt))
-    if (!isDraft || isSaved) {
+    if (!isUnsavedReceipt) {
       const { name, address, email, phone, siret, vatNumber } = invoiceDrafts.FR.invoice.sender
       setReceipt(newReceipt(name ? { name, address, email, phone, siret, vatNumber } : receipt.sender))
     }
@@ -171,11 +217,10 @@ export default function App() {
       return
     }
     const toSave = { ...invoice, number: newInvoiceNumber ?? invoice.number }
-    saveInvoice(title, toSave)
-    setInvoice(toSave)
+    if (saveInvoice(title, toSave)) setInvoice(toSave)
   }
 
-  const newReceiptNumber = replacementNumber(receipt, savedReceipts.map((s) => s.receipt), generateNextReceiptNumber)
+  const newReceiptNumber = replacementNumber(receipt, savedReceipts.map((s) => s.receipt), nextReceiptNumber)
 
   function handleReceiptSave(title: string) {
     const same = savedReceipts.find((s) => isSameDocument(s.receipt, receipt))
@@ -184,11 +229,10 @@ export default function App() {
       return
     }
     const toSave = { ...receipt, number: newReceiptNumber ?? receipt.number }
-    saveReceipt(title, toSave)
-    setReceipt(toSave)
+    if (saveReceipt(title, toSave)) setReceipt(toSave)
   }
 
-  const newExpenseNumber = replacementNumber(expense, savedExpenses.map((s) => s.expense), generateNextExpenseNumber)
+  const newExpenseNumber = replacementNumber(expense, savedExpenses.map((s) => s.expense), nextExpenseNumber)
 
   function handleExpenseSave(title: string) {
     const same = savedExpenses.find((s) => isSameDocument(s.expense, expense))
@@ -197,11 +241,10 @@ export default function App() {
       return
     }
     const toSave = { ...expense, number: newExpenseNumber ?? expense.number }
-    saveExpense(title, toSave)
-    setExpense(toSave)
+    if (saveExpense(title, toSave)) setExpense(toSave)
   }
 
-  const newAssociationReceiptNumber = replacementNumber(associationReceipt, savedAssociationReceipts.map((s) => s.receipt), generateNextArNumber)
+  const newAssociationReceiptNumber = replacementNumber(associationReceipt, savedAssociationReceipts.map((s) => s.receipt), nextArNumber)
 
   function handleAssociationReceiptSave(title: string) {
     const same = savedAssociationReceipts.find((s) => isSameDocument(s.receipt, associationReceipt))
@@ -210,37 +253,47 @@ export default function App() {
       return
     }
     const toSave = { ...associationReceipt, number: newAssociationReceiptNumber ?? associationReceipt.number }
-    saveAssociationReceipt(title, toSave)
-    setAssociationReceipt(toSave)
+    if (saveAssociationReceipt(title, toSave)) setAssociationReceipt(toSave)
   }
 
   // ── Invoice handlers ────────────────────────────────────────────────────────
 
-  function handleInvoiceDuplicate(id: string) {
-    const inv = duplicateInvoice(id)
-    if (!inv) return
-    setInvoice({ ...inv, number: nextInvoiceNumber(inv.documentType), qrReference: "", relatedDocument: { number: "", date: "" } })
+  function openInvoice(next: Invoice) {
+    setInvoice(next)
     setShowReusePanel(false)
     setPage("editor")
+  }
+
+  function openSavedInvoice(id: string, prepare: (invoice: Invoice) => Invoice) {
+    const target = savedInvoices.find((s) => s.id === id)?.invoice
+    if (!target) return
+    confirmReplace(isUnsavedInvoice(target.country, target.documentType), () => {
+      const inv = duplicateInvoice(id)
+      if (inv) openInvoice(prepare(inv))
+    })
+  }
+
+  function handleInvoiceDuplicate(id: string) {
+    openSavedInvoice(id, (inv) => ({
+      ...inv,
+      number: nextInvoiceNumber(inv.documentType),
+      qrReference: "",
+      relatedDocument: { number: "", date: "" },
+    }))
   }
 
   // Facture → avoir, devis → facture
   function handleInvoiceConvert(id: string) {
     const source = savedInvoices.find((s) => s.id === id)?.invoice
     if (!source || source.documentType === "creditNote") return
-    setInvoice(source.documentType === "quote"
+    const next = source.documentType === "quote"
       ? createInvoiceFromQuote(source, nextInvoiceNumber("invoice"))
-      : createCreditNote(source, nextInvoiceNumber("creditNote")))
-    setShowReusePanel(false)
-    setPage("editor")
+      : createCreditNote(source, nextInvoiceNumber("creditNote"))
+    confirmReplace(isUnsavedInvoice(next.country, next.documentType), () => openInvoice(next))
   }
 
   function handleInvoiceLoad(id: string) {
-    const inv = duplicateInvoice(id)
-    if (!inv) return
-    setInvoice(inv)
-    setShowReusePanel(false)
-    setPage("editor")
+    openSavedInvoice(id, (inv) => inv)
   }
 
   function handleInvoiceReset() {
@@ -252,10 +305,12 @@ export default function App() {
   // ── Expense handlers ────────────────────────────────────────────────────────
 
   function handleExpenseLoad(id: string) {
-    const exp = duplicateExpense(id)
-    if (!exp) return
-    setExpense(exp)
-    setPage("expense-editor")
+    confirmReplace(isUnsavedExpense, () => {
+      const exp = duplicateExpense(id)
+      if (!exp) return
+      setExpense(exp)
+      setPage("expense-editor")
+    })
   }
 
   function handleExpenseReset() {
@@ -265,18 +320,21 @@ export default function App() {
   // ── Receipt handlers ────────────────────────────────────────────────────────
 
   function handleReceiptDuplicate(id: string) {
-    const rec = duplicateReceipt(id)
-    if (!rec) return
-    const existingNumbers = savedReceipts.map((s) => s.receipt.number)
-    setReceipt({ ...rec, number: generateNextReceiptNumber(existingNumbers) })
-    setPage("receipt-editor")
+    confirmReplace(isUnsavedReceipt, () => {
+      const rec = duplicateReceipt(id)
+      if (!rec) return
+      setReceipt({ ...rec, number: nextReceiptNumber() })
+      setPage("receipt-editor")
+    })
   }
 
   function handleReceiptLoad(id: string) {
-    const rec = duplicateReceipt(id)
-    if (!rec) return
-    setReceipt(rec)
-    setPage("receipt-editor")
+    confirmReplace(isUnsavedReceipt, () => {
+      const rec = duplicateReceipt(id)
+      if (!rec) return
+      setReceipt(rec)
+      setPage("receipt-editor")
+    })
   }
 
   function handleReceiptReset() {
@@ -286,18 +344,21 @@ export default function App() {
   // ── Association Receipt handlers ────────────────────────────────────────────
 
   function handleAssociationReceiptDuplicate(id: string) {
-    const rec = duplicateAssociationReceipt(id)
-    if (!rec) return
-    const existingNumbers = savedAssociationReceipts.map((s) => s.receipt.number)
-    setAssociationReceipt({ ...rec, number: generateNextArNumber(existingNumbers) })
-    setPage("association-receipt-editor")
+    confirmReplace(isUnsavedAssociationReceipt, () => {
+      const rec = duplicateAssociationReceipt(id)
+      if (!rec) return
+      setAssociationReceipt({ ...rec, number: nextArNumber() })
+      setPage("association-receipt-editor")
+    })
   }
 
   function handleAssociationReceiptLoad(id: string) {
-    const rec = duplicateAssociationReceipt(id)
-    if (!rec) return
-    setAssociationReceipt(rec)
-    setPage("association-receipt-editor")
+    confirmReplace(isUnsavedAssociationReceipt, () => {
+      const rec = duplicateAssociationReceipt(id)
+      if (!rec) return
+      setAssociationReceipt(rec)
+      setPage("association-receipt-editor")
+    })
   }
 
   function handleAssociationReceiptReset() {
@@ -314,232 +375,264 @@ export default function App() {
 
   // ── Routing ─────────────────────────────────────────────────────────────────
 
-  if (page === "landing") {
-    return (
-      <LandingPage
-        onStart={handleInvoiceStart}
-        onStartReceipt={handleReceiptStart}
-        onStartExpense={handleExpenseStart}
-        onStartAssociationReceipt={handleAssociationReceiptStart}
-        savedInvoices={savedInvoices}
-        onDuplicate={handleInvoiceDuplicate}
-        onLoad={handleInvoiceLoad}
-        onConvert={handleInvoiceConvert}
-        onDelete={removeInvoice}
-        onRename={renameInvoice}
-        savedReceipts={savedReceipts}
-        onReceiptDuplicate={handleReceiptDuplicate}
-        onReceiptLoad={handleReceiptLoad}
-        onReceiptDelete={removeReceipt}
-        onReceiptRename={renameReceipt}
-        savedExpenses={savedExpenses}
-        onExpenseDuplicate={(id) => cloneSavedExpense(id, expense.number)}
-        onExpenseLoad={handleExpenseLoad}
-        onExpenseDelete={removeExpense}
-        onExpenseRename={renameExpense}
-        savedAssociationReceipts={savedAssociationReceipts}
-        onAssociationReceiptDuplicate={handleAssociationReceiptDuplicate}
-        onAssociationReceiptLoad={handleAssociationReceiptLoad}
-        onAssociationReceiptDelete={removeAssociationReceipt}
-        onAssociationReceiptRename={renameAssociationReceipt}
-      />
-    )
-  }
+  function renderPage() {
+    if (page === "landing") {
+      return (
+        <LandingPage
+          onStart={handleInvoiceStart}
+          onStartReceipt={handleReceiptStart}
+          onStartExpense={handleExpenseStart}
+          onStartAssociationReceipt={handleAssociationReceiptStart}
+          savedInvoices={savedInvoices}
+          onDuplicate={handleInvoiceDuplicate}
+          onLoad={handleInvoiceLoad}
+          onConvert={handleInvoiceConvert}
+          onDelete={removeInvoice}
+          onRename={renameInvoice}
+          savedReceipts={savedReceipts}
+          onReceiptDuplicate={handleReceiptDuplicate}
+          onReceiptLoad={handleReceiptLoad}
+          onReceiptDelete={removeReceipt}
+          onReceiptRename={renameReceipt}
+          savedExpenses={savedExpenses}
+          onExpenseDuplicate={(id) => cloneSavedExpense(id, expense.number)}
+          onExpenseLoad={handleExpenseLoad}
+          onExpenseDelete={removeExpense}
+          onExpenseRename={renameExpense}
+          savedAssociationReceipts={savedAssociationReceipts}
+          onAssociationReceiptDuplicate={handleAssociationReceiptDuplicate}
+          onAssociationReceiptLoad={handleAssociationReceiptLoad}
+          onAssociationReceiptDelete={removeAssociationReceipt}
+          onAssociationReceiptRename={renameAssociationReceipt}
+        />
+      )
+    }
 
-  if (page === "expense-editor") {
-    return (
-      <ExpenseEditor
-        expense={expense}
-        onChange={setExpense}
-        onBack={() => setPage("landing")}
-        savedExpenses={savedExpenses}
-        newNumber={newExpenseNumber}
-        onSave={handleExpenseSave}
-        onLoad={handleExpenseLoad}
-        onDuplicate={(id) => cloneSavedExpense(id, expense.number)}
-        onDelete={removeExpense}
-        onRename={renameExpense}
-        onReset={handleExpenseReset}
-      />
-    )
-  }
+    if (page === "expense-editor") {
+      return (
+        <ExpenseEditor
+          expense={expense}
+          onChange={setExpense}
+          onBack={() => setPage("landing")}
+          savedExpenses={savedExpenses}
+          newNumber={newExpenseNumber}
+          onSave={handleExpenseSave}
+          onLoad={handleExpenseLoad}
+          onDuplicate={(id) => cloneSavedExpense(id, expense.number)}
+          onDelete={removeExpense}
+          onRename={renameExpense}
+          onReset={handleExpenseReset}
+        />
+      )
+    }
 
-  if (page === "receipt-editor") {
-    return (
-      <ReceiptEditor
-        receipt={receipt}
-        onChange={setReceipt}
-        onBack={() => setPage("landing")}
-        savedReceipts={savedReceipts}
-        newNumber={newReceiptNumber}
-        onSave={handleReceiptSave}
-        onLoad={handleReceiptLoad}
-        onDuplicate={handleReceiptDuplicate}
-        onDelete={removeReceipt}
-        onRename={renameReceipt}
-        onReset={handleReceiptReset}
-      />
-    )
-  }
+    if (page === "receipt-editor") {
+      return (
+        <ReceiptEditor
+          receipt={receipt}
+          onChange={setReceipt}
+          onBack={() => setPage("landing")}
+          savedReceipts={savedReceipts}
+          newNumber={newReceiptNumber}
+          onSave={handleReceiptSave}
+          onLoad={handleReceiptLoad}
+          onDuplicate={handleReceiptDuplicate}
+          onDelete={removeReceipt}
+          onRename={renameReceipt}
+          onReset={handleReceiptReset}
+        />
+      )
+    }
 
-  if (page === "association-receipt-editor") {
+    if (page === "association-receipt-editor") {
+      return (
+        <AssociationReceiptEditor
+          receipt={associationReceipt}
+          onChange={setAssociationReceipt}
+          onBack={() => setPage("landing")}
+          savedAssociationReceipts={savedAssociationReceipts}
+          newNumber={newAssociationReceiptNumber}
+          onSave={handleAssociationReceiptSave}
+          onLoad={handleAssociationReceiptLoad}
+          onDuplicate={(id) => cloneSavedAssociationReceipt(id, associationReceipt.number)}
+          onDelete={removeAssociationReceipt}
+          onRename={renameAssociationReceipt}
+          onReset={handleAssociationReceiptReset}
+        />
+      )
+    }
+
     return (
-      <AssociationReceiptEditor
-        receipt={associationReceipt}
-        onChange={setAssociationReceipt}
-        onBack={() => setPage("landing")}
-        savedAssociationReceipts={savedAssociationReceipts}
-        newNumber={newAssociationReceiptNumber}
-        onSave={handleAssociationReceiptSave}
-        onLoad={handleAssociationReceiptLoad}
-        onDuplicate={(id) => cloneSavedAssociationReceipt(id, associationReceipt.number)}
-        onDelete={removeAssociationReceipt}
-        onRename={renameAssociationReceipt}
-        onReset={handleAssociationReceiptReset}
-      />
+      <PrintLayout document={<InvoicePreview invoice={invoice} />}>
+        <div className="min-h-svh bg-muted/40">
+          {/* Header */}
+          <header className="sticky top-0 z-10 bg-background border-b">
+            <div className="container mx-auto px-4 h-14 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <Button variant="ghost" size="icon" aria-label="Retour à l'accueil" onClick={() => setPage("landing")}>
+                  <ArrowLeft className="size-4" />
+                </Button>
+                <div className="flex items-center gap-2">
+                  <FileText className="size-5 text-primary" />
+                  <span className="font-semibold text-sm">Invoice Generator</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant={showReusePanel ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setShowReusePanel(!showReusePanel)}
+                >
+                  <Library className="size-4 mr-1.5" />
+                  Réutiliser
+                  {savedInvoices.length > 0 && (
+                    <span className={`ml-1.5 text-xs rounded-full px-1.5 py-0.5 leading-none font-medium ${showReusePanel ? "bg-primary-foreground/20 text-primary-foreground" : "bg-primary/15 text-primary"}`}>
+                      {savedInvoices.length}
+                    </span>
+                  )}
+                </Button>
+                <Button
+                  variant={showManual ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => {
+                    closeAllPanels()
+                    setShowManual(!showManual)
+                  }}
+                >
+                  {showManual ? <MessageSquare className="size-4 mr-1.5" /> : <PenLine className="size-4 mr-1.5" />}
+                  {showManual ? "Chatbot" : "Manuel"}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    closeAllPanels()
+                    setShowPreview(!showPreview)
+                  }}
+                >
+                  {showPreview ? <EyeOff className="size-4 mr-1.5" /> : <Eye className="size-4 mr-1.5" />}
+                  {showPreview ? "Masquer" : "Aperçu"}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowSaveDialog(true)}
+                >
+                  <Bookmark className="size-4 mr-1.5" />
+                  Sauvegarder
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowResetConfirm(true)}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <RotateCcw className="size-4 mr-1.5" />
+                  Réinitialiser
+                </Button>
+                <Button size="sm" onClick={() => window.print()}>
+                  <Printer className="size-4 mr-1.5" />
+                  Imprimer
+                </Button>
+              </div>
+            </div>
+          </header>
+
+          {/* Contenu */}
+          {showReusePanel ? (
+            <main className="container mx-auto px-4 py-8">
+              <div className="space-y-4 animate-in fade-in duration-200">
+                <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
+                  Réutiliser un document
+                </h2>
+                <SavedInvoicesPanel
+                  savedInvoices={savedInvoices}
+                  onDuplicate={handleInvoiceDuplicate}
+                  onLoad={handleInvoiceLoad}
+                  onConvert={handleInvoiceConvert}
+                  onDelete={removeInvoice}
+                  onRename={renameInvoice}
+                />
+              </div>
+            </main>
+          ) : showPreview ? (
+            <main className="container mx-auto px-4 py-8">
+              <div className="max-w-3xl mx-auto animate-in fade-in duration-200">
+                <InvoicePreview invoice={invoice} />
+              </div>
+            </main>
+          ) : showManual ? (
+            <main className="container mx-auto px-4 py-8 animate-in fade-in duration-200">
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start">
+                <div>
+                  <h2 className="text-sm font-medium text-muted-foreground mb-4 uppercase tracking-wider">Édition manuelle</h2>
+                  <InvoiceForm invoice={invoice} onChange={setInvoice} />
+                </div>
+                <div className="xl:sticky xl:top-22">
+                  <h2 className="text-sm font-medium text-muted-foreground mb-4 uppercase tracking-wider">Aperçu en temps réel</h2>
+                  <InvoicePreview invoice={invoice} />
+                </div>
+              </div>
+            </main>
+          ) : (
+            <div className="flex overflow-hidden">
+              <VoiceChatbot invoice={invoice} onChange={setInvoice} />
+              <main className="flex-1 overflow-y-auto p-6">
+                <InvoicePreview invoice={invoice} />
+              </main>
+            </div>
+          )}
+
+          {showSaveDialog && (
+            <SaveInvoiceDialog
+              invoice={invoice}
+              newNumber={newInvoiceNumber}
+              onSave={handleInvoiceSave}
+              onClose={() => setShowSaveDialog(false)}
+            />
+          )}
+
+          {showResetConfirm && (
+            <ConfirmDialog
+              title={`Réinitialiser ${documentNames.the}`}
+              message="Êtes-vous sûr ? Les modifications non sauvegardées seront perdues. Les documents déjà sauvegardés dans l'historique ne seront pas affectés."
+              confirmLabel="Oui, réinitialiser"
+              onConfirm={handleInvoiceReset}
+              onCancel={() => setShowResetConfirm(false)}
+            />
+          )}
+        </div>
+      </PrintLayout>
     )
   }
 
   return (
-    <PrintLayout document={<InvoicePreview invoice={invoice} />}>
-      <div className="min-h-svh bg-muted/40">
-        {/* Header */}
-        <header className="sticky top-0 z-10 bg-background border-b">
-          <div className="container mx-auto px-4 h-14 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <Button variant="ghost" size="icon" aria-label="Retour à l'accueil" onClick={() => setPage("landing")}>
-                <ArrowLeft className="size-4" />
-              </Button>
-              <div className="flex items-center gap-2">
-                <FileText className="size-5 text-primary" />
-                <span className="font-semibold text-sm">Invoice Generator</span>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant={showReusePanel ? "default" : "outline"}
-                size="sm"
-                onClick={() => setShowReusePanel(!showReusePanel)}
-              >
-                <Library className="size-4 mr-1.5" />
-                Réutiliser
-                {savedInvoices.length > 0 && (
-                  <span className={`ml-1.5 text-xs rounded-full px-1.5 py-0.5 leading-none font-medium ${showReusePanel ? "bg-primary-foreground/20 text-primary-foreground" : "bg-primary/15 text-primary"}`}>
-                    {savedInvoices.length}
-                  </span>
-                )}
-              </Button>
-              <Button
-                variant={showManual ? "default" : "outline"}
-                size="sm"
-                onClick={() => {
-                  closeAllPanels()
-                  setShowManual(!showManual)
-                }}
-              >
-                {showManual ? <MessageSquare className="size-4 mr-1.5" /> : <PenLine className="size-4 mr-1.5" />}
-                {showManual ? "Chatbot" : "Manuel"}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  closeAllPanels()
-                  setShowPreview(!showPreview)
-                }}
-              >
-                {showPreview ? <EyeOff className="size-4 mr-1.5" /> : <Eye className="size-4 mr-1.5" />}
-                {showPreview ? "Masquer" : "Aperçu"}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowSaveDialog(true)}
-              >
-                <Bookmark className="size-4 mr-1.5" />
-                Sauvegarder
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowResetConfirm(true)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <RotateCcw className="size-4 mr-1.5" />
-                Réinitialiser
-              </Button>
-              <Button size="sm" onClick={() => window.print()}>
-                <Printer className="size-4 mr-1.5" />
-                Imprimer
-              </Button>
-            </div>
-          </div>
-        </header>
-
-        {/* Contenu */}
-        {showReusePanel ? (
-          <main className="container mx-auto px-4 py-8">
-            <div className="space-y-4 animate-in fade-in duration-200">
-              <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
-                Réutiliser un document
-              </h2>
-              <SavedInvoicesPanel
-                savedInvoices={savedInvoices}
-                onDuplicate={handleInvoiceDuplicate}
-                onLoad={handleInvoiceLoad}
-                onConvert={handleInvoiceConvert}
-                onDelete={removeInvoice}
-                onRename={renameInvoice}
-              />
-            </div>
-          </main>
-        ) : showPreview ? (
-          <main className="container mx-auto px-4 py-8">
-            <div className="max-w-3xl mx-auto animate-in fade-in duration-200">
-              <InvoicePreview invoice={invoice} />
-            </div>
-          </main>
-        ) : showManual ? (
-          <main className="container mx-auto px-4 py-8 animate-in fade-in duration-200">
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start">
-              <div>
-                <h2 className="text-sm font-medium text-muted-foreground mb-4 uppercase tracking-wider">Édition manuelle</h2>
-                <InvoiceForm invoice={invoice} onChange={setInvoice} />
-              </div>
-              <div className="xl:sticky xl:top-22">
-                <h2 className="text-sm font-medium text-muted-foreground mb-4 uppercase tracking-wider">Aperçu en temps réel</h2>
-                <InvoicePreview invoice={invoice} />
-              </div>
-            </div>
-          </main>
-        ) : (
-          <div className="flex overflow-hidden">
-            <VoiceChatbot invoice={invoice} onChange={setInvoice} />
-            <main className="flex-1 overflow-y-auto p-6">
-              <InvoicePreview invoice={invoice} />
-            </main>
-          </div>
-        )}
-
-        {showSaveDialog && (
-          <SaveInvoiceDialog
-            invoice={invoice}
-            newNumber={newInvoiceNumber}
-            onSave={handleInvoiceSave}
-            onClose={() => setShowSaveDialog(false)}
+    <>
+      {renderPage()}
+      <div className="print:hidden">
+        {pendingReplace && (
+          <ConfirmDialog
+            title="Remplacer le document en cours ?"
+            message="Vous avez un document du même type qui n'est pas sauvegardé. Si vous continuez, il sera perdu. Pour le garder, annulez, puis ouvrez-le et sauvegardez-le."
+            confirmLabel="Oui, remplacer"
+            onConfirm={() => {
+              setPendingReplace(null)
+              pendingReplace()
+            }}
+            onCancel={() => setPendingReplace(null)}
           />
         )}
-
-        {showResetConfirm && (
+        {storageFailed && (
           <ConfirmDialog
-            title={`Réinitialiser ${documentNames.the}`}
-            message="Êtes-vous sûr ? Les modifications non sauvegardées seront perdues. Les documents déjà sauvegardés dans l'historique ne seront pas affectés."
-            confirmLabel="Oui, réinitialiser"
-            onConfirm={handleInvoiceReset}
-            onCancel={() => setShowResetConfirm(false)}
+            title="Enregistrement impossible"
+            message="Votre navigateur n'a plus de place ou bloque l'enregistrement. Rien n'a été sauvegardé. Imprimez ce document pour le garder, puis supprimez d'anciens documents."
+            confirmLabel="J'ai compris"
+            hideCancel
+            onConfirm={() => setStorageFailed(false)}
+            onCancel={() => setStorageFailed(false)}
           />
         )}
       </div>
-    </PrintLayout>
+    </>
   )
 }

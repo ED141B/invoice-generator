@@ -7,9 +7,10 @@ interface Props {
   confirmLabel: string
   onConfirm: () => void
   onCancel: () => void
+  hideCancel?: boolean
 }
 
-export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel, hideCancel }: Props) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onCancel} />
@@ -29,9 +30,11 @@ export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCance
         <p className="text-sm text-muted-foreground leading-relaxed">{message}</p>
 
         <div className="flex gap-2 justify-end pt-1">
-          <Button variant="outline" size="sm" onClick={onCancel}>
-            Annuler
-          </Button>
+          {!hideCancel && (
+            <Button variant="outline" size="sm" onClick={onCancel}>
+              Annuler
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"

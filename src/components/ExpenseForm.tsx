@@ -256,7 +256,7 @@ export function ExpenseForm({ expense, onChange }: Props) {
                 onChange={(e) => set("vatExempt", e.target.checked)}
                 className="size-4 cursor-pointer"
               />
-              <Label htmlFor="vat-exempt" className="cursor-pointer">Exonéré de TVA (art. 10 LTVA)</Label>
+              <Label htmlFor="vat-exempt" className="cursor-pointer">Association non assujettie à la TVA (art. 10 LTVA)</Label>
             </div>
             {!expense.vatExempt && (
               <div className="space-y-1.5">

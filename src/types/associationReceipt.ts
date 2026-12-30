@@ -1,3 +1,5 @@
+import { round2, toIsoDate } from "@/lib/utils"
+
 export const SWISS_TAX_RATES_AR = [0, 2.6, 3.8, 8.1] as const
 export type SwissTaxRateAr = typeof SWISS_TAX_RATES_AR[number]
 
@@ -58,10 +60,6 @@ export interface AssociationReceipt {
   notes: string
 }
 
-function round2(n: number) {
-  return Math.round(n * 100) / 100
-}
-
 export function computeArItemTTC(amountHT: number, taxRate: number) {
   return round2(amountHT * (1 + taxRate / 100))
 }
@@ -91,7 +89,7 @@ export function computeArArchiveDate(date: string): string {
 export function createEmptyArItem(): AssociationReceiptItem {
   return {
     id: crypto.randomUUID(),
-    date: new Date().toISOString().split("T")[0],
+    date: toIsoDate(),
     description: "",
     amountHT: 0,
     amountEntry: "HT",
@@ -115,7 +113,7 @@ export function generateNextArNumber(existingNumbers: string[]): string {
 }
 
 export function normalizeAssociationReceipt(data: Partial<AssociationReceipt>): AssociationReceipt {
-  const today = new Date().toISOString().split("T")[0]
+  const today = toIsoDate()
   return {
     number: data.number ?? `RAS-${new Date().getFullYear()}-001`,
     date: data.date ?? today,
@@ -159,7 +157,7 @@ export function normalizeAssociationReceipt(data: Partial<AssociationReceipt>): 
 }
 
 export function createEmptyAssociationReceipt(): AssociationReceipt {
-  const today = new Date().toISOString().split("T")[0]
+  const today = toIsoDate()
   return {
     number: `RAS-${new Date().getFullYear()}-001`,
     date: today,

@@ -1,3 +1,6 @@
+import { round2, toIsoDate } from "@/lib/utils"
+import type { ClientType } from "@/types/invoice"
+
 export const RECEIPT_PAYMENT_METHODS = ["Virement bancaire", "Espèces", "CB", "Chèque", "Autre"] as const
 export type ReceiptPaymentMethod = typeof RECEIPT_PAYMENT_METHODS[number]
 
@@ -15,6 +18,7 @@ export interface Receipt {
     vatNumber: string
   }
   client: {
+    type: ClientType
     name: string
     address: string
   }
@@ -25,10 +29,6 @@ export interface Receipt {
   paymentMethod: ReceiptPaymentMethod
   paymentReference: string
   signature: string
-}
-
-function round2(n: number) {
-  return Math.round(n * 100) / 100
 }
 
 export function computeReceiptTotals(amountHT: number, taxRate: number) {
@@ -53,7 +53,7 @@ export function generateNextReceiptNumber(existingNumbers: string[]): string {
 export function normalizeReceipt(data: Partial<Receipt>): Receipt {
   return {
     number: data.number ?? `REC-${new Date().getFullYear()}-001`,
-    date: data.date ?? new Date().toISOString().split("T")[0],
+    date: data.date ?? toIsoDate(),
     sender: {
       name: data.sender?.name ?? "",
       address: data.sender?.address ?? "",
@@ -63,6 +63,7 @@ export function normalizeReceipt(data: Partial<Receipt>): Receipt {
       vatNumber: data.sender?.vatNumber ?? "",
     },
     client: {
+      type: data.client?.type === "individual" ? "individual" : "professional",
       name: data.client?.name ?? "",
       address: data.client?.address ?? "",
     },
@@ -79,12 +80,11 @@ export function normalizeReceipt(data: Partial<Receipt>): Receipt {
 }
 
 export function createEmptyReceipt(sender?: Receipt["sender"]): Receipt {
-  const today = new Date()
   return {
-    number: `REC-${today.getFullYear()}-001`,
-    date: today.toISOString().split("T")[0],
+    number: `REC-${new Date().getFullYear()}-001`,
+    date: toIsoDate(),
     sender: sender ?? { name: "", address: "", email: "", phone: "", siret: "", vatNumber: "" },
-    client: { name: "", address: "" },
+    client: { type: "professional", name: "", address: "" },
     description: "",
     amountHT: 0,
     taxRate: 20,

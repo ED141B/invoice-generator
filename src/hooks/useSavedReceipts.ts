@@ -1,68 +1,44 @@
-import { useState, useCallback } from "react"
+import { useCallback } from "react"
 import { normalizeReceipt, type Receipt } from "@/types/receipt"
 import { type SavedReceipt, createSavedReceipt } from "@/types/savedReceipt"
+import { deepCopy, releaseDeletedNumbers, rememberDeletedNumber, useStoredList } from "@/hooks/useStoredList"
 
-const STORAGE_KEY = "receipt-history"
-
-function deepCopy<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T
-}
-
-function load(): SavedReceipt[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as SavedReceipt[]
-    return parsed.map((s) => ({ ...s, receipt: normalizeReceipt(s.receipt) }))
-  } catch {
-    return []
-  }
-}
-
-function persist(items: SavedReceipt[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+function parse(data: unknown[]): SavedReceipt[] {
+  return data
+    .filter((s): s is SavedReceipt => s !== null && typeof s === "object" && "receipt" in s)
+    .map((s) => ({ ...s, receipt: normalizeReceipt(s.receipt) }))
 }
 
 export function useSavedReceipts() {
-  const [savedReceipts, setSavedReceipts] = useState<SavedReceipt[]>(load)
+  const { items: savedReceipts, update, rename: renameReceipt, countUse } = useStoredList("receipt-history", parse)
 
-  const saveReceipt = useCallback((title: string, receipt: Receipt) => {
-    const snapshot = deepCopy(receipt)
-    setSavedReceipts((prev) => {
-      const next = [createSavedReceipt(title, snapshot), ...prev]
-      persist(next)
-      return next
-    })
-  }, [])
-
-  const renameReceipt = useCallback((id: string, title: string) => {
-    setSavedReceipts((prev) => {
-      const next = prev.map((s) => (s.id === id ? { ...s, title } : s))
-      persist(next)
-      return next
-    })
-  }, [])
+  const saveReceipt = useCallback((title: string, receipt: Receipt): boolean => {
+    const isSaved = update((current) => [createSavedReceipt(title, deepCopy(receipt)), ...current])
+    if (isSaved) releaseDeletedNumbers(receipt.number)
+    return isSaved
+  }, [update])
 
   const removeReceipt = useCallback((id: string) => {
-    setSavedReceipts((prev) => {
-      const next = prev.filter((s) => s.id !== id)
-      persist(next)
-      return next
+    let removedNumber: string | undefined
+    const isRemoved = update((current) => {
+      removedNumber = current.find((s) => s.id === id)?.receipt.number
+      return current.filter((s) => s.id !== id)
     })
-  }, [])
+    if (isRemoved && removedNumber) rememberDeletedNumber(removedNumber)
+  }, [update])
 
   const duplicateReceipt = useCallback((id: string): Receipt | null => {
     const found = savedReceipts.find((s) => s.id === id)
     if (!found) return null
-    setSavedReceipts((prev) => {
-      const next = prev.map((s) =>
-        s.id === id ? { ...s, usageCount: s.usageCount + 1 } : s
-      )
-      persist(next)
-      return next
-    })
+    countUse(id)
     return deepCopy(found.receipt)
-  }, [savedReceipts])
+  }, [savedReceipts, countUse])
 
-  return { savedReceipts, saveReceipt, renameReceipt, removeReceipt, duplicateReceipt }
+  return {
+    savedReceipts,
+    saveReceipt,
+    renameReceipt,
+    removeReceipt,
+    duplicateReceipt,
+  }
 }

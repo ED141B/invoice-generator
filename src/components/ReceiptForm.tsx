@@ -11,6 +11,7 @@ import {
   type Receipt,
   type ReceiptPaymentMethod,
 } from "@/types/receipt"
+import { CLIENT_TYPES, type ClientType } from "@/types/invoice"
 
 interface Props {
   receipt: Receipt
@@ -104,6 +105,19 @@ export function ReceiptForm({ receipt, onChange }: Props) {
             <CardTitle className="text-base">Client</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="rec-client-type">Type de client</Label>
+              <Select value={receipt.client.type} onValueChange={(v) => setClient("type", v as ClientType)}>
+                <SelectTrigger id="rec-client-type">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(CLIENT_TYPES).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="space-y-1.5">
               <Label>Nom / Raison sociale</Label>
               <Input

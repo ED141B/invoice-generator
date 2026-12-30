@@ -51,7 +51,7 @@ export function AssociationReceiptPreview({ receipt }: Props) {
           <p className="font-semibold">{receipt.association.name || "—"}</p>
           <p className="text-gray-600 whitespace-pre-line">{receipt.association.address}</p>
           {receipt.vatExempt ? (
-            <p className="text-gray-600 text-xs mt-1">Exonéré de TVA (art. 10 LTVA)</p>
+            <p className="text-gray-600 text-xs mt-1">Non assujettie à la TVA (art. 10 LTVA)</p>
           ) : null}
           {receipt.association.email && <p className="text-gray-600">{receipt.association.email}</p>}
           {receipt.association.phone && <p className="text-gray-600">{receipt.association.phone}</p>}
@@ -183,7 +183,7 @@ export function AssociationReceiptPreview({ receipt }: Props) {
         </p>
         <p>
           {receipt.vatExempt
-            ? "L'association est exonérée de la TVA conformément à l'art. 10 LTVA. La TVA payée aux fournisseurs n'est pas récupérable et reste comprise dans le total."
+            ? "L'association n'est pas assujettie à la TVA (art. 10 LTVA). La TVA payée aux fournisseurs n'est pas récupérable et reste comprise dans le total."
             : "Les taux de TVA appliqués sont conformes à la LTVA en vigueur : taux normal 8,1 % · hébergement 3,8 % · taux réduit 2,6 %."}
         </p>
         <p>

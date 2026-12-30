@@ -1,3 +1,5 @@
+import { round2, toIsoDate } from "@/lib/utils"
+
 export const PAYMENT_METHODS = ["Virement bancaire", "Chèque", "CB"] as const
 export type PaymentMethod = typeof PAYMENT_METHODS[number]
 
@@ -133,10 +135,6 @@ export interface Invoice {
   quoteFee: number        // devis : 0 = gratuit
 }
 
-function round2(n: number) {
-  return Math.round(n * 100) / 100
-}
-
 export function computeLineTotal(item: InvoiceItem) {
   return round2(item.quantity * item.unitPrice)
 }
@@ -176,12 +174,6 @@ export function generateNextInvoiceNumber(existingNumbers: string[], documentTyp
   return `${prefix}${String(max + 1).padStart(3, "0")}`
 }
 
-function toDate(daysFromToday = 0) {
-  const date = new Date()
-  date.setDate(date.getDate() + daysFromToday)
-  return date.toISOString().split("T")[0]
-}
-
 // Anciennes factures sauvegardées : un seul taux de TVA pour toute la facture
 type StoredInvoice = Partial<Invoice> & { taxRate?: number }
 
@@ -207,8 +199,8 @@ export function normalizeInvoice(data: StoredInvoice): Invoice {
     documentType,
     country,
     number: data.number ?? `${DOCUMENT_TYPES[documentType].prefix}-${new Date().getFullYear()}-001`,
-    date: data.date ?? toDate(),
-    dueDate: data.dueDate ?? toDate(30),
+    date: data.date ?? toIsoDate(),
+    dueDate: data.dueDate ?? toIsoDate(30),
     supplyDate: data.supplyDate ?? "",
     orderNumber: data.orderNumber ?? "",
     sender: {
@@ -262,7 +254,7 @@ export function normalizeInvoice(data: StoredInvoice): Invoice {
 }
 
 export function createEmptyInvoice(country: InvoiceCountry = "FR", documentType: DocumentType = "invoice"): Invoice {
-  return normalizeInvoice({ documentType, country, supplyDate: toDate() })
+  return normalizeInvoice({ documentType, country, supplyDate: toIsoDate() })
 }
 
 // Avoir qui annule tout ou partie d'une facture : les lignes reprises restent modifiables
@@ -271,7 +263,7 @@ export function createCreditNote(invoice: Invoice, number: string): Invoice {
     ...invoice,
     documentType: "creditNote",
     number,
-    date: toDate(),
+    date: toIsoDate(),
     relatedDocument: { number: invoice.number, date: invoice.date },
     notes: "",
     qrReference: "",
@@ -283,9 +275,9 @@ export function createInvoiceFromQuote(quote: Invoice, number: string): Invoice 
     ...quote,
     documentType: "invoice",
     number,
-    date: toDate(),
-    dueDate: toDate(30),
-    supplyDate: toDate(),
+    date: toIsoDate(),
+    dueDate: toIsoDate(30),
+    supplyDate: toIsoDate(),
     relatedDocument: { number: quote.number, date: quote.date },
     executionPeriod: "",
     quoteFee: 0,

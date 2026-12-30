@@ -1,7 +1,8 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google"
 import { tool } from "ai"
 import { z } from "zod"
-import { PAYMENT_METHODS, type InvoiceCountry } from "@/types/invoice"
+import { toIsoDate } from "@/lib/utils"
+import { DOCUMENT_TYPES, PAYMENT_METHODS, type Invoice } from "@/types/invoice"
 
 export function createModel(modelId: string, apiKey: string) {
   const provider = createGoogleGenerativeAI({ apiKey })
@@ -43,8 +44,22 @@ Règles pour cette facture SUISSE (prioritaires sur les précédentes) :
 - La TVA par défaut est 8.1% ; les seuls taux possibles sont 8.1, 3.8, 2.6 et 0
 - Pour l'adresse du client, remplis street, buildingNumber, zip et city, jamais address`
 
-export function getSystemPrompt(country: InvoiceCountry) {
-  return country === "CH" ? SYSTEM_PROMPT + SWISS_RULES : SYSTEM_PROMPT
+const DOCUMENT_RULES = {
+  invoice: "",
+  quote: `
+- "facture" désigne ici le devis
+- "valable jusqu'au", "durée de validité" → appelle set_due_date`,
+  creditNote: `
+- "facture" désigne ici l'avoir ; un avoir n'a pas de date d'échéance`,
+}
+
+export function getSystemPrompt({ country, documentType }: Pick<Invoice, "country" | "documentType">) {
+  const context = `
+
+Contexte :
+- Date du jour : ${toIsoDate()}. Calcule à partir d'elle les dates relatives ("demain", "dans 30 jours") et l'année si elle n'est pas dite
+- Document en cours : ${DOCUMENT_TYPES[documentType].label.toLowerCase()}${DOCUMENT_RULES[documentType]}`
+  return SYSTEM_PROMPT + (country === "CH" ? SWISS_RULES : "") + context
 }
 
 export const invoiceTools = {

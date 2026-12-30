@@ -1,6 +1,6 @@
 import { Separator } from "@/components/ui/separator"
 import { computeReceiptTotals, type Receipt } from "@/types/receipt"
-import { formatDate } from "@/lib/utils"
+import { formatDate, round2 } from "@/lib/utils"
 
 interface Props {
   receipt: Receipt
@@ -10,7 +10,7 @@ const fmt = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" 
 
 export function ReceiptPreview({ receipt }: Props) {
   const { tax, total } = computeReceiptTotals(receipt.amountHT, receipt.taxRate)
-  const remaining = Math.round((total - receipt.amountReceived) * 100) / 100
+  const remaining = round2(total - receipt.amountReceived)
 
   return (
     <div className="bg-white text-gray-900 rounded-xl border shadow-sm p-8 space-y-8 print:shadow-none print:rounded-none print:border-none">
@@ -129,11 +129,13 @@ export function ReceiptPreview({ receipt }: Props) {
               3 fois le taux d'intérêt légal en vigueur, exigibles dès le lendemain de la date d'échéance,
               sans qu'un rappel soit nécessaire.
             </p>
-            <p>
-              <span className="font-semibold text-gray-600">Indemnité forfaitaire de recouvrement : </span>
-              Conformément à l'article D441-5 du Code de Commerce, une indemnité forfaitaire de 40 €
-              sera due de plein droit en cas de retard de paiement du solde restant dû.
-            </p>
+            {receipt.client.type === "professional" && (
+              <p>
+                <span className="font-semibold text-gray-600">Indemnité forfaitaire de recouvrement : </span>
+                Conformément à l'article D441-5 du Code de Commerce, une indemnité forfaitaire de 40 €
+                sera due de plein droit en cas de retard de paiement du solde restant dû.
+              </p>
+            )}
           </>
         )}
       </div>

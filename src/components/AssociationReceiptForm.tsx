@@ -175,7 +175,7 @@ export function AssociationReceiptForm({ receipt, onChange }: Props) {
                 onChange={(e) => set("vatExempt", e.target.checked)}
                 className="size-4 cursor-pointer"
               />
-              <Label htmlFor="ar-vat-exempt" className="cursor-pointer">Exonéré de TVA (art. 10 LTVA)</Label>
+              <Label htmlFor="ar-vat-exempt" className="cursor-pointer">Association non assujettie à la TVA (art. 10 LTVA)</Label>
             </div>
             <div className="space-y-1.5">
               <Label>Email</Label>

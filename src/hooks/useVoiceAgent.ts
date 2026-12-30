@@ -44,6 +44,13 @@ export function useVoiceAgent({ invoice, onChange, apiKey }: UseVoiceAgentProps)
   const invoiceRef = useRef(invoice)
   useEffect(() => { invoiceRef.current = invoice }, [invoice])
 
+  // Une réponse reçue après avoir quitté l'assistant remettrait l'ancien document : on l'ignore
+  const isOpenRef = useRef(false)
+  useEffect(() => {
+    isOpenRef.current = true
+    return () => { isOpenRef.current = false }
+  }, [])
+
   const applyToolCalls = useCallback(
     (toolCalls: Array<{ toolName: string; input: Record<string, unknown> }>) => {
       const handlers: Record<string, ToolHandler> = {
@@ -125,11 +132,12 @@ export function useVoiceAgent({ invoice, onChange, apiKey }: UseVoiceAgentProps)
       try {
         const result = await generateText({
           model: createModel(DEFAULT_MODEL, apiKey),
-          system: getSystemPrompt(invoiceRef.current.country),
+          system: getSystemPrompt(invoiceRef.current),
           prompt: transcript,
           tools: invoiceTools,
           stopWhen: stepCountIs(10),
         })
+        if (!isOpenRef.current) return
 
         const toolActions: ToolAction[] = result.toolCalls.map((tc) => ({
           toolName: tc.toolName,
