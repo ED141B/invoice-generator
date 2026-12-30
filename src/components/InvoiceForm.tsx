@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
+  canHaveConformityWarranty,
   CLIENT_TYPES,
   createEmptyItem,
   DOCUMENT_TYPES,
@@ -191,6 +192,11 @@ export function InvoiceForm({ invoice, onChange }: Props) {
                   ))}
                 </SelectContent>
               </Select>
+              {canHaveConformityWarranty(invoice) && !invoice.operationType && (
+                <p className="text-xs text-muted-foreground">
+                  Si vous vendez un bien, choisissez « Livraison de biens » : la garantie légale de 2 ans s'ajoutera à la facture.
+                </p>
+              )}
             </div>
           )}
         </CardContent>

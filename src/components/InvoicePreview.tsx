@@ -1,6 +1,6 @@
 import { Separator } from "@/components/ui/separator"
 import { QrBill } from "@/components/QrBill"
-import { computeLineTotal, computeTotals, DOCUMENT_TYPES, formatInvoiceAmount, formatPostalAddress, OPERATION_TYPES, type Invoice } from "@/types/invoice"
+import { computeLineTotal, computeTotals, DOCUMENT_TYPES, formatInvoiceAmount, formatPostalAddress, hasConformityWarranty, OPERATION_TYPES, type Invoice } from "@/types/invoice"
 import { cn, formatDate } from "@/lib/utils"
 
 interface Props {
@@ -243,6 +243,13 @@ export function InvoicePreview({ invoice }: Props) {
               <span className="font-semibold text-gray-600">Escompte pour paiement anticipé : </span>
               Aucun escompte n'est accordé pour paiement anticipé.
             </p>
+            {hasConformityWarranty(invoice) && (
+              <p>
+                <span className="font-semibold text-gray-600">Garantie légale de conformité : </span>
+                {invoice.operationType === "mixed" ? "Les biens livrés bénéficient" : "Les biens vendus bénéficient"} d'une
+                garantie légale de conformité de deux ans à compter de leur délivrance.
+              </p>
+            )}
             {invoice.sender.insurance && (
               <p className="whitespace-pre-line">
                 <span className="font-semibold text-gray-600">Assurance professionnelle : </span>

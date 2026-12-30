@@ -135,6 +135,15 @@ export interface Invoice {
   quoteFee: number        // devis : 0 = gratuit
 }
 
+// France : garantie de 2 ans à rappeler sur la facture d'un bien vendu à un particulier
+export function canHaveConformityWarranty({ country, documentType, client }: Pick<Invoice, "country" | "documentType" | "client">) {
+  return country === "FR" && documentType === "invoice" && client.type === "individual"
+}
+
+export function hasConformityWarranty(invoice: Pick<Invoice, "country" | "documentType" | "client" | "operationType">) {
+  return canHaveConformityWarranty(invoice) && (invoice.operationType === "goods" || invoice.operationType === "mixed")
+}
+
 export function computeLineTotal(item: InvoiceItem) {
   return round2(item.quantity * item.unitPrice)
 }
